@@ -1,0 +1,8 @@
+.build/
+.DS_Store
+__pycache__/
+/System Monitor.app/
+/Bench.app/
+# Notes and tool settings for this checkout only.
+CLAUDE.local.md
+.claude/

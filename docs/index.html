@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bench · Know when the run will finish</title>
+<meta name="description" content="Bench is an open-source macOS app that watches training runs on your GPU box. One line per run: progress, time left, expected finish. Reminders still arrive when SSH drops.">
+<meta property="og:title" content="Bench · Know when the run will finish">
+<meta property="og:description" content="One line per training run: progress, time left, expected finish. Reminders still arrive when SSH drops.">
+<meta property="og:image" content="https://tianyi-zhang-02.github.io/bench/assets/experiments.png">
+<meta property="og:type" content="website">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="assets/favicon.png">
+<link rel="stylesheet" href="style.css?v=3">
+</head>
+<body>
+<a class="skip" href="#demo">Skip to the demo</a>
+<header class="top">
+  <a class="brand" href="#"><img src="assets/icon.png" alt="" width="28" height="28">Bench</a>
+  <nav aria-label="Sections">
+    <a href="#demo">Demo</a>
+    <a href="#alerts">Alerts</a>
+    <a href="#estimate">Estimate</a>
+    <a href="#agents">Agents</a>
+    <a href="#build">Build</a>
+  </nav>
+  <a class="button small" href="https://github.com/tianyi-zhang-02/bench">GitHub</a>
+</header>
+
+<main>
+<section class="hero">
+  <p class="eyebrow">Open source · native macOS · MIT</p>
+  <h1>Know when the run will finish.</h1>
+  <p class="lede">Bench watches the training jobs on your GPU box and gives each one a line: how far, how long, done by when. It tells you when they end, even if the connection drops first.</p>
+  <p class="actions">
+    <a class="button primary" href="https://github.com/tianyi-zhang-02/bench">View on GitHub</a>
+    <a class="button" href="#build">Build from source</a>
+  </p>
+</section>
+
+<section class="stage" id="demo" data-demo aria-label="A live model of Bench">
+  <div class="tabs" role="tablist" aria-label="What happens to the runs">
+    <button role="tab" data-scenario="steady" aria-selected="true">A steady run</button>
+    <button role="tab" data-scenario="evaluation" aria-selected="false" tabindex="-1">Evaluation pauses</button>
+    <button role="tab" data-scenario="dropped" aria-selected="false" tabindex="-1">The connection drops</button>
+  </div>
+  <p class="note" data-note></p>
+  <div class="window">
+    <div class="chrome">
+      <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span class="name">Bench</span>
+      <span class="meter"><span data-link data-state="live">Live</span><time data-time></time></span>
+    </div>
+    <div class="panes">
+      <aside class="side" aria-hidden="true">
+        <p>Workspace</p>
+        <ul><li>Overview</li><li class="on">Experiments</li><li>Models</li><li>Storage</li></ul>
+        <p>Machines</p>
+        <ul><li>This Mac</li><li data-host data-state="live">gpu-box</li></ul>
+      </aside>
+      <div class="runs">
+        <h3>Tracked runs</h3>
+        <div data-rows></div>
+      </div>
+      <aside class="inbox">
+        <h3>Delivered by macOS</h3>
+        <ol data-feed aria-live="polite"></ol>
+      </aside>
+    </div>
+  </div>
+  <div class="controls">
+    <button type="button" class="button small" data-play>Pause</button>
+    <button type="button" class="button small" data-skip>Skip 10 minutes</button>
+    <button type="button" class="button small warn" data-cut>Cut the connection</button>
+    <button type="button" class="button small quiet" data-restart>Start over</button>
+  </div>
+  <p class="fine">A minute passes every second or faster. The page runs a JavaScript port of the app's estimate and reminder logic on made-up runs. Click a run's line to see what the estimate rests on.</p>
+</section>
+
+<section class="split" id="line">
+  <div class="words">
+    <h2>One line, then the reasons.</h2>
+    <p>A tracker that logs everything still leaves you reading charts to answer one question. Bench answers it on the row: progress, time left and the expected finish.</p>
+    <p>Click the line for what it rests on: the budget it found, when the log last moved, how far the pace has varied, and whether the process was seen running just now.</p>
+    <p>When Bench cannot see the run, the line turns orange and says since when. It does not guess that the run ended.</p>
+  </div>
+  <figure>
+    <img src="assets/experiments.png" alt="The Experiments page of Bench. Three runs each show a progress bar and one line. The second line is orange and reads: 31%, about 37 min left, not confirmed since 1:00 AM. Its details are open below it." width="2120" height="1460" loading="lazy">
+    <figcaption>The app, drawn from fixtures.</figcaption>
+  </figure>
+</section>
+
+<section class="plain" id="alerts">
+  <h2>Reminders that outlive the connection.</h2>
+  <p class="wide">Bench does not wait until the end to notify you. It hands macOS the reminders ahead of time and keeps them up to date while it can see the run. After that they fire on their own, with SSH down or Bench closed.</p>
+  <div class="timeline" role="img" aria-label="Timeline. The connection is lost before the end. Ten minutes before the expected finish a heads-up fires. Three minutes after the expected finish an unconfirmed notice fires.">
+    <div class="track"><span class="lost"></span></div>
+    <ol>
+      <li style="--at:7%"><b>Scheduled</b><span>while Bench can see the run</span></li>
+      <li style="--at:30%" class="gap"><b>Connection lost</b><span>nothing is cancelled</span></li>
+      <li style="--at:55%"><b>10 min before</b><span>heads-up</span></li>
+      <li style="--at:74%" class="mark"><b>Expected finish</b><span>from the last estimate</span></li>
+      <li style="--at:92%"><b>3 min after</b><span>unconfirmed notice</span></li>
+    </ol>
+  </div>
+  <div class="notices">
+    <article><b>Bench · gpu-box</b><p>Policy tuning · about 10 min left · expected 2:41 PM</p><small>Ten minutes before, for runs longer than half an hour.</small></article>
+    <article><b>Bench · gpu-box</b><p>Policy tuning · should be finished (estimate 2:41 PM) · not confirmed · last update 2:12 PM</p><small>Only if nothing has confirmed the ending by then.</small></article>
+    <article><b>Bench · gpu-box</b><p>Policy tuning · still running · new estimate 3:20 PM</p><small>The correction, once Bench reconnects and finds it going.</small></article>
+    <article><b>Bench · gpu-box</b><p>Policy tuning · Process exited · result unknown · ran 2h 4m</p><small>A confirmed exit. It cancels whatever was pending.</small></article>
+  </div>
+</section>
+
+<section class="split flip" id="estimate">
+  <div class="words">
+    <h2>An estimate that says how sure it is.</h2>
+    <p>The budget comes from the run itself: the step or epoch count in its log or config. The pace is the average over the latest half of the run, so a slowdown moves the estimate.</p>
+    <p>One long pause with no match anywhere else is taken off the clock. Evaluation that recurs is counted, because the rest of the run will pay for it too.</p>
+    <p>The range is never narrower than a quarter of the time left. A running job shows 99% at most. Past its estimate, the line says so and stops counting down.</p>
+  </div>
+  <div class="proof">
+    <p class="kicker">Median miss on nine recorded runs, by when the estimate was made</p>
+    <dl class="stats">
+      <div><dt>6%</dt><dd>a quarter of the way in</dd></div>
+      <div><dt>5%</dt><dd>half way</dd></div>
+      <div><dt>3%</dt><dd>three quarters in</dd></div>
+    </dl>
+    <p class="fine">Misses are a share of the run's length. The worst was 14%, and all 27 estimates fell inside the range Bench stated. Six of the nine runs stopped before their budget, which no estimate can foresee. The numbers measure the time to the point where each run really stopped.</p>
+  </div>
+</section>
+
+<section class="plain" id="hardware">
+  <h2>Hardware next to training.</h2>
+  <p class="wide">Pick two to four runs and compare them: loss and accuracy on a shared zoom, the parameters that differ, and what each process took from the GPU, VRAM, CPU and memory.</p>
+  <div class="gallery">
+    <figure>
+      <picture>
+        <source srcset="assets/compare-dark.png" media="(prefers-color-scheme: dark)">
+        <img src="assets/compare-light.png" alt="The comparison sheet with a summary table and plots of training loss, training accuracy and learning rate for several runs." width="1736" height="1412" loading="lazy">
+      </picture>
+      <figcaption>Training curves. Hover reads recorded values, never smoothed ones.</figcaption>
+    </figure>
+    <figure>
+      <img src="assets/history.png" alt="Resource history of one run: GPU, VRAM, CPU and memory over half an hour, with a gap where readings were missing." width="1540" height="1214" loading="lazy">
+      <figcaption>One run's hardware. A gap means no reading, not zero.</figcaption>
+    </figure>
+    <figure class="narrow">
+      <picture>
+        <source srcset="assets/widget-dark.png" media="(prefers-color-scheme: dark)">
+        <img src="assets/widget-light.png" alt="The desktop card: CPU and memory rings, the top apps by memory, and one line for the run closest to finishing." width="620" height="876" loading="lazy">
+      </picture>
+      <figcaption>The desktop card carries the run closest to finishing.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="split" id="agents">
+  <div class="words">
+    <h2>Agents get the same view.</h2>
+    <p>Coding agents now start and tend the runs. They should not have to scrape a dashboard, and you should not have to read their logs to know where things stand.</p>
+    <p><code>monitorctl</code> prints the registry as JSON, the estimate included. A launcher can report progress and the exit code, which is how a run gets a real "Completed".</p>
+    <p>The rule for agents is the rule for the app: an estimate is not an ending. Nobody reports success or stops a job because of one.</p>
+  </div>
+  <div class="code">
+<pre><code>$ ./monitorctl runs
+[{
+  "forecast": {
+    "basis": "epochs",
+    "cadence": 31.5,
+    "finish": "2026-12-23T19:41:10Z",
+    "fraction": 0.62,
+    "margin": 1350,
+    "observed": "2026-12-23T18:10:52Z"
+  },
+  "run": { "id": "auto-3f9a2c1d7b10", "name": "Policy tuning",
+           "remoteHost": "gpu-box", "state": "running" },
+  "status": "reported"
+}]
+
+$ ./monitorctl report sweep-7 running --progress 60
+$ ./monitorctl finish sweep-7 0</code></pre>
+    <p class="fine">Output trimmed. The full contract is in <a href="https://github.com/tianyi-zhang-02/bench/blob/main/AGENT-USAGE.md">AGENT-USAGE.md</a>.</p>
+  </div>
+</section>
+
+<section class="plain" id="build">
+  <h2>Build it.</h2>
+  <div class="columns">
+    <div class="code">
+<pre><code>git clone https://github.com/tianyi-zhang-02/bench.git
+cd bench
+./build.sh test
+./build.sh
+open Bench.app</code></pre>
+      <p class="fine">No Xcode project and no packages. There is no notarized download yet, so the app is signed ad hoc for the Mac that built it.</p>
+    </div>
+    <ul class="facts">
+      <li><b>This Mac</b>macOS 13 or later with Apple Command Line Tools.</li>
+      <li><b>The GPU box</b>Linux or WSL with Python 3, reachable as a Host in your SSH config. Bench installs nothing on it.</li>
+      <li><b>Your data</b>No server and no telemetry. Bench talks to your SSH host, and to W&amp;B, Hugging Face or Ollama only when you use those features.</li>
+      <li><b>What it will not do</b>Reach your phone, or poll more than the one host you selected. Not yet.</li>
+    </ul>
+  </div>
+</section>
+</main>
+
+<footer>
+  <p><a href="https://github.com/tianyi-zhang-02/bench">Source</a> · <a href="https://github.com/tianyi-zhang-02/bench/blob/main/MANUAL.md">Manual</a> · <a href="https://github.com/tianyi-zhang-02/bench/blob/main/LICENSE">MIT License</a></p>
+  <p>Bench is not affiliated with Weights &amp; Biases, Hugging Face, Ollama or NVIDIA.</p>
+</footer>
+<script src="demo.js?v=1" defer></script>
+</body>
+</html>

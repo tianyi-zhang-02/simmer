@@ -1,0 +1,218 @@
+import SwiftUI
+import WidgetCore
+
+extension Color {
+    static let slate = Color(red: 0.38, green: 0.52, blue: 0.67)
+    static let sage = Color(red: 0.49, green: 0.62, blue: 0.44)
+    static let sand = Color(red: 0.78, green: 0.64, blue: 0.46)
+}
+
+struct Drive: Identifiable {
+    let name: String
+    let url: URL
+    let total: Int64
+    let free: Int64
+    var id: String { url.path }
+    var store: URL { url == FileManager.default.homeDirectoryForCurrentUser ? url : url.appendingPathComponent("Bench") }
+    var destination: ModelDisk {
+        ModelDisk(name: name, root: id, cache: store.appendingPathComponent(".cache/huggingface/hub").path,
+                  total: total, free: free, writable: FileManager.default.isWritableFile(atPath: id),
+                  device: (try? url.resourceValues(forKeys:[.volumeUUIDStringKey]).volumeUUIDString) ?? id)
+    }
+    static func list() -> [Drive] {
+        let fm = FileManager.default
+        let keys: Set<URLResourceKey> = [.volumeNameKey,.volumeIsLocalKey,.volumeIsReadOnlyKey]
+        let home = fm.homeDirectoryForCurrentUser
+        let volumes = fm.mountedVolumeURLs(includingResourceValuesForKeys: Array(keys), options: [.skipHiddenVolumes]) ?? []
+        return ([home] + volumes.filter { $0.path.hasPrefix("/Volumes/") }).compactMap { url in
+            guard let v = try? url.resourceValues(forKeys: keys), v.volumeIsLocal == true, v.volumeIsReadOnly != true,
+                  let stats = try? fm.attributesOfFileSystem(forPath: url.path),
+                  let size = stats[.systemSize] as? NSNumber, let available = stats[.systemFreeSize] as? NSNumber else { return nil }
+            return Drive(name: v.volumeName ?? url.lastPathComponent, url: url, total: size.int64Value, free: available.int64Value)
+        }
+    }
+}
+
+struct BenchButton: ButtonStyle {
+    var icon = false
+    var primary = false
+    var quiet = false
+    var accent: Color?
+    func makeBody(configuration: Configuration) -> some View {
+        Face(config:configuration,style:self)
+    }
+    private struct Face: View {
+        let config: ButtonStyleConfiguration
+        let style: BenchButton
+        @State private var hover = false
+        @Environment(\.isEnabled) var enabled
+        @Environment(\.accessibilityReduceMotion) var reduced
+        var body: some View {
+            let ink = style.accent ?? Color.primary
+            let resting = style.icon || style.quiet ? 0.0 : 0.075
+            let fill = style.primary ? Color.primary : ink.opacity(resting + (hover && enabled ? 0.085 : 0))
+            let shape = RoundedRectangle(cornerRadius:style.icon ? 16 : 9,style:.continuous)
+            config.label.font(.system(size:style.icon ? 13 : 12,weight:.semibold))
+                .foregroundStyle(style.primary ? Color(nsColor:.windowBackgroundColor) : ink)
+                .padding(.horizontal,style.icon ? 0 : 13)
+                .frame(width:style.icon ? 32 : nil,height:32)
+                .background(fill,in:shape).contentShape(shape)
+                .opacity(!enabled ? 0.42 : config.isPressed ? 0.65 : hover && style.primary ? 0.85 : 1)
+                .scaleEffect(config.isPressed && !reduced ? 0.95 : 1)
+                .animation(reduced ? nil : .easeOut(duration:0.13),value:config.isPressed)
+                .animation(reduced ? nil : .easeOut(duration:0.14),value:hover)
+                .onHover { hover = $0 }
+        }
+    }
+}
+
+// A single native button spans the full visual label, including the chevron.
+private struct MenuHitArea: NSViewRepresentable {
+    let title: String
+    let value: String
+    let items: [String]
+    let select: (Int) -> Void
+
+    final class Control: NSButton {
+        var select: ((Int) -> Void)?
+        var choices = NSMenu()
+        override func draw(_ dirtyRect:NSRect) {}
+        @objc func showChoices() {
+            choices.popUp(positioning:nil,at:NSPoint(x:0,y:bounds.maxY + 3),in:self)
+        }
+        @objc func pick(_ sender:NSMenuItem) { select?(sender.tag) }
+    }
+    func makeNSView(context:Context) -> Control {
+        let control = Control()
+        control.isBordered = false
+        control.title = ""
+        control.target = control
+        control.action = #selector(Control.showChoices)
+        control.setContentHuggingPriority(.defaultLow,for:.horizontal)
+        control.setContentHuggingPriority(.defaultLow,for:.vertical)
+        return control
+    }
+    func updateNSView(_ control:Control,context:Context) {
+        control.select = select
+        control.setAccessibilityLabel(title + ", " + value)
+        control.toolTip = title + " · " + value
+        let menu = control.choices
+        if menu.items.map(\.title) != items {
+            menu.removeAllItems()
+            for (index,text) in items.enumerated() {
+                let item = menu.addItem(withTitle:text,action:#selector(Control.pick(_:)),keyEquivalent:"")
+                item.target = control
+                item.tag = index
+            }
+        }
+        for item in menu.items { item.state = item.title == value ? .on : .off }
+    }
+}
+
+struct BenchMenu: View {
+    let title: String
+    let value: String
+    let symbol: String
+    let width: CGFloat
+    let items: [String]
+    let select: (Int) -> Void
+    @State private var hovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    var body: some View {
+        HStack(spacing:9) {
+            Image(systemName:symbol).frame(width:17)
+            Text(value).lineLimit(1).truncationMode(.middle)
+            Spacer(minLength:0)
+            Image(systemName:"chevron.down").font(.system(size:10,weight:.semibold)).foregroundStyle(.secondary)
+        }
+        .font(.system(size:13,weight:.medium)).foregroundStyle(.primary)
+        .padding(.horizontal,12).frame(width:width,height:34)
+        .background(Color.primary.opacity(hovered ? 0.105 : 0.058),in:RoundedRectangle(cornerRadius:10,style:.continuous))
+        .accessibilityHidden(true)
+        .overlay { MenuHitArea(title:title,value:value,items:items,select:select).frame(width:width,height:34) }
+        .onHover { hovered = $0 }
+        .animation(reduced ? nil : .easeOut(duration:0.14),value:hovered)
+    }
+}
+
+struct BenchPalette {
+    let accent: Color
+    let local: Color
+    let remote: Color
+    static func raw(_ hex:String) -> Color {
+        let n = Int(hex,radix:16) ?? 0
+        return Color(.sRGB,red:Double(n >> 16)/255,green:Double(n >> 8 & 255)/255,blue:Double(n & 255)/255)
+    }
+    static func hex(_ color:Color) -> String {
+        let rgb = NSColor(color).usingColorSpace(.sRGB) ?? .black
+        return [rgb.redComponent,rgb.greenComponent,rgb.blueComponent].map {
+            String(format:"%02X",Int((min(1,max(0,$0))*255).rounded()))
+        }.joined()
+    }
+    static func ink(_ hex:String, dark:Bool) -> Color {
+        let n = Int(hex,radix:16) ?? 0
+        var rgb = [n >> 16,n >> 8 & 255,n & 255].map { Double($0)/255 }
+        // Preserve hue while keeping text and thin lines legible on either surface.
+        for _ in 0..<16 {
+            let linear = rgb.map { $0 <= 0.04045 ? $0/12.92 : pow(($0+0.055)/1.055,2.4) }
+            let light = 0.2126*linear[0]+0.7152*linear[1]+0.0722*linear[2]
+            if dark ? light >= 0.41 : light <= 0.145 { break }
+            rgb = rgb.map { dark ? $0*0.9+0.1 : $0*0.93 }
+        }
+        return Color(.sRGB,red:rgb[0],green:rgb[1],blue:rgb[2])
+    }
+    init(_ palette:[String], dark:Bool) {
+        let colors = palette.count == 3 ? palette : Config().palette
+        accent = Self.ink(colors[0],dark:dark)
+        local = Self.ink(colors[1],dark:dark)
+        remote = Self.ink(colors[2],dark:dark)
+    }
+}
+private enum PaletteKey: EnvironmentKey {
+    static let defaultValue = BenchPalette(Config().palette,dark:false)
+}
+extension EnvironmentValues {
+    var benchPalette: BenchPalette {
+        get { self[PaletteKey.self] }
+        set { self[PaletteKey.self] = newValue }
+    }
+}
+
+struct TaskBadge: View {
+    let state: String
+    @Environment(\.colorScheme) private var scheme
+    private var style: (String,String) {
+        switch state.lowercased() {
+        case "running","downloading","transferring": return ("play.fill","148265")
+        case "finished","completed","done","succeeded": return ("checkmark","148265")
+        case "paused","pausing": return ("pause.fill","986011")
+        case "failed","error","crashed": return ("exclamationmark.circle.fill","C33F43")
+        case "unverified","waiting for connection","review move": return ("exclamationmark.triangle.fill","A85C16")
+        case "queued": return ("clock","527292")
+        default: return ("circle","707479")
+        }
+    }
+    var body: some View {
+        let ink = BenchPalette.ink(style.1,dark:scheme == .dark)
+        HStack(spacing:5) {
+            Image(systemName:style.0).font(.system(size:9,weight:.semibold)).accessibilityHidden(true)
+            Text(state.prefix(1).uppercased()+state.dropFirst()).font(.system(size:11,weight:.semibold)).lineLimit(2)
+        }.foregroundStyle(ink).padding(.horizontal,8).padding(.vertical,4)
+            .background(ink.opacity(0.11),in:RoundedRectangle(cornerRadius:7,style:.continuous))
+    }
+}
+
+private struct BenchSurface: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius:16,style:.continuous)
+        content.background(scheme == .dark ? Color(white:0.155) : .white)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(Color.primary.opacity(0.08)).allowsHitTesting(false))
+            .shadow(color:.black.opacity(0.04),radius:4,y:2)
+    }
+}
+extension View {
+    func benchSurface() -> some View { modifier(BenchSurface()) }
+}

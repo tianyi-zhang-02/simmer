@@ -1,0 +1,9 @@
+#!/bin/bash
+set -eu
+base="$(cd "$(dirname "$0")" && pwd)"
+tool="$base/Bench.app/Contents/MacOS/monitorctl"
+if [ ! -x "$tool" ]; then
+    echo "monitorctl is built with the app. Run ./build.sh first." >&2
+    exit 1
+fi
+exec "$tool" "$@"

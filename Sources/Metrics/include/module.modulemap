@@ -1,0 +1,5 @@
+module Metrics {
+    header "Metrics.h"
+    link framework "IOKit"
+    export *
+}

@@ -1,0 +1,14 @@
+{
+  "title": "Bench",
+  "theme": "system",
+  "scale": 1,
+  "refreshSeconds": 2,
+  "historyHours": 24,
+  "cpuAlertPercent": 90,
+  "cpuAlertSeconds": 60,
+  "sections": ["rings", "summary", "apps"],
+  "rings": ["cpu", "memory"],
+  "ringColors": ["00A8FF", "2BDDB2"],
+  "summary": ["gpu", "swap"],
+  "appCount": 3
+}
