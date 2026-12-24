@@ -21,7 +21,7 @@ final class MonitorModel: ObservableObject {
     @Published var settingsOpen = false
     @Published var historyRun:Experiment?
     @Published var comparing = false
-    var saveAppearance: (Config, Theme, [String], Int) throws -> Void = { _,_,_,_ in throw ResourceError("Settings are unavailable in preview mode.") }
+    var saveAppearance: (Config, Config) throws -> Void = { _,_ in throw ResourceError("Settings are unavailable in preview mode.") }
     var edit: () -> Void = {}
 }
 

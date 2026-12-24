@@ -31,8 +31,10 @@ is built the other way round.
 
 ## What is in it
 
-- A desktop card and a dashboard for this Mac and one SSH host at a time,
-  including a Windows PC reached through WSL.
+- A floating desktop card and a dashboard for this Mac and one SSH host at
+  a time, including a Windows PC reached through WSL.
+- A system desktop widget, on macOS 14 and later, with the time left for
+  your runs.
 - Experiments: finds training processes and their TensorBoard, W&B, JSONL
   or CSV logs, follows each process by PID and start time, estimates the
   finish, and reports the exit.
@@ -41,6 +43,9 @@ is built the other way round.
 - A local cache of W&B projects for offline reading.
 - A model library and storage view for both machines, and a transfer queue
   with rate limits.
+- Your choice of what to see: which blocks Overview shows and in what
+  order, which parts make up a run's line, and whether the next finish
+  sits in the menu bar.
 
 | | |
 | --- | --- |

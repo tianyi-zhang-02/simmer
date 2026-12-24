@@ -186,7 +186,14 @@ final class Panel: NSPanel {
 
     func show(_ snapshot: Snapshot) {
         let card = Card(remote:remote,config:config,sample:snapshot,invalid:invalid,issue:model.issues.first,
-                        run:RunForecasts.shared.headline(remote))
+                        runs:RunForecasts.shared.cardLines(remote,limit:config.widgetRuns))
+        // The nearest finish sits beside the menu bar icon, so it is readable with every window closed.
+        let nearest = config.menuBarRun ? RunForecasts.shared.menuTitle(remote) : nil
+        item.length = nearest == nil ? NSStatusItem.squareLength : NSStatusItem.variableLength
+        item.button?.imagePosition = .imageLeading
+        item.button?.title = nearest.map { " " + $0.title } ?? ""
+        item.button?.toolTip = invalid ? "Invalid widget.json — using last valid settings" : nearest?.tip ?? file.path
+        WidgetBridge.shared.update(remote,palette:config.palette)
         let view = host ?? NSHostingView(rootView: AnyView(card))
         window.appearance = config.theme == .system ? nil : NSAppearance(named: config.theme == .dark ? .darkAqua : .aqua)
         if dashboard?.appearance != window.appearance { dashboard?.appearance = window.appearance }

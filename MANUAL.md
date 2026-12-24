@@ -74,6 +74,58 @@ For example, show a dark two-ring panel without the list or summary.
 | ringColors | Two six-digit RGB strings without #, in ring order. The original default pair follows the active palette |
 | summary | One or two distinct metrics from cpu, memory, gpu, swap |
 | appCount | Integer 1–10 |
+| overview | Any nonempty ordered subset of runs, machines, history, activity |
+| runLine | Any nonempty ordered subset of progress, left, finish, margin, updated |
+| widgetRuns | Integer 0–3, default 1. Run lines on the desktop card |
+| menuBarRun | true or false, default true. Time left for the next run beside the menu bar icon |
+
+### What is shown
+
+Settings → Display edits the last four keys without touching the file by
+hand. Nothing there changes what Bench records.
+
+Overview is a column of blocks: running experiments, the two machines, the
+history chart and activity. Tick the ones you want and move them with the
+arrows. The page scrolls when they do not all fit. The first block opens
+with one sentence: how many runs there are, when the next one finishes,
+and whether any is unconfirmed. With nothing running it names the last run
+that ended within a day.
+
+Run line picks the parts of a healthy run's line: progress, time left,
+expected finish, the margin and the age of the last log reading. A warning
+always shows in full. That covers a lost connection, a run past its
+estimate and a log that has gone quiet.
+
+The menu bar item shows the time left for the run closest to finishing,
+such as 56m. A question mark after it means the run is not confirmed.
+Hover for the full line. The desktop card lists up to three runs the same
+way.
+
+Command-1 to Command-6 switch pages in sidebar order. Command-comma opens
+Settings.
+
+One color means one state everywhere. The accent color is a run Bench can
+see running. Orange is a run nothing confirms right now. Yellow is a run
+past its estimate. Gray has no estimate. A healthy run carries no badge.
+
+### Two widgets
+
+The floating card is drawn by Bench and refreshes every few seconds. It is
+the place for live hardware.
+
+The desktop widget is a system widget for macOS 14 and later. Right-click
+the desktop, choose Edit Widgets and search for Bench. The small size
+shows the run closest to finishing. The medium size lists up to three. It
+shows runs only, because the system redraws widgets on its own schedule.
+
+Bench writes what the widget shows to
+`~/Library/Application Support/WidgetFramework/Widget/status.json`, at
+least once a minute, and asks for a redraw when a run appears or ends,
+contact is lost or regained, or an estimate moves by more than two
+minutes. In between, the widget counts down by itself. The widget is
+sandboxed and can read that one folder and nothing else. When the file is
+more than ten minutes old, Bench is not running or the Mac was asleep, and
+every run is shown as unconfirmed.
 
 ## Data
 

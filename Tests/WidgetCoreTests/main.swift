@@ -32,6 +32,44 @@ for invalid in [#"{"rings":["swap"]}"#, #"{"foo":true}"#, #"{"appCount":0}"#,
                 #"{"refreshSeconds":0}"#, #"{"ringColors":["000000","ZZZZZZ"]}"#, "{"] {
     precondition((try? Config.parse(Data(invalid.utf8))) == nil)
 }
+// Files written before the display options existed keep working and get the defaults.
+precondition(custom.overview == [.runs,.machines,.history,.activity] && custom.runLine == [.progress,.left,.finish])
+precondition(custom.widgetRuns == 1 && custom.menuBarRun)
+let shown = try Config.parse(Config.updatingDisplay(applied,overview:[.machines,.runs],runLine:[.left,.finish],widgetRuns:2,menuBarRun:false))
+precondition(shown.overview == [.machines,.runs] && shown.runLine == [.left,.finish] && shown.widgetRuns == 2 && !shown.menuBarRun)
+precondition(shown.scale == 1.3 && shown.appCount == 6 && shown.palette == colors && shown.theme == .dark)
+for invalid in [#"{"overview":[]}"#, #"{"overview":["runs","runs"]}"#, #"{"overview":["charts"]}"#, #"{"runLine":[]}"#,
+                #"{"runLine":["speed"]}"#, #"{"widgetRuns":4}"#, #"{"menuBarRun":"yes"}"#] {
+    precondition((try? Config.parse(Data(invalid.utf8))) == nil)
+}
+precondition((try? Config.updatingDisplay(applied,overview:[],runLine:[.left],widgetRuns:1,menuBarRun:true)) == nil)
+print("Display options: defaults for older files, preservation and validation passed")
+do {
+    // The desktop widget reads what the app wrote, and is asked to redraw only for a change worth seeing.
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at:folder) }
+    let at = Date(timeIntervalSince1970:stamp)
+    let run = WidgetStatus.Run(name:"a",host:"box",fraction:0.5,finish:at.addingTimeInterval(600),observed:at,alive:true)
+    let status = WidgetStatus(written:at,runs:[run],remote:"box",remoteLive:true,palette:colors)
+    precondition(WidgetStatus.read(from:folder) == nil)
+    try status.write(to:folder)
+    precondition(WidgetStatus.read(from:folder) == status && status.matters(since:nil))
+    var later = status
+    later.written = at.addingTimeInterval(61)
+    later.runs[0].finish = at.addingTimeInterval(700)
+    precondition(!later.matters(since:status) && !later.stale(at.addingTimeInterval(660)) && later.stale(at.addingTimeInterval(662)))
+    later.runs[0].finish = at.addingTimeInterval(721)
+    precondition(later.matters(since:status))
+    var lost = status
+    lost.runs[0].alive = false
+    var ended = status
+    ended.runs = []
+    ended.last = "a · Completed"
+    var offline = status
+    offline.remoteLive = false
+    precondition(lost.matters(since:status) && ended.matters(since:status) && offline.matters(since:status))
+    print("Widget status: round trip, redraw triggers and staleness passed")
+}
 let totals = Totals()
 totals.add("/A.app/Contents/X.app/MacOS/X", bytes: 10)
 totals.add("/A.app/Contents/MacOS/A", bytes: 4)
@@ -348,6 +386,7 @@ do {
     let at = Date(timeIntervalSince1970:stamp)
     precondition(Forecast.span(20) == "under a minute" && Forecast.span(12*60) == "12 min" && Forecast.span(80*60) == "1h 20m")
     precondition(Forecast.span(2*3600+10) == "2h" && Forecast.span(50*3600) == "2d 2h" && Forecast.span(-5) == "under a minute")
+    precondition(Forecast.short(20) == "<1m" && Forecast.short(56*60) == "56m" && Forecast.short(80*60) == "1h 20m" && Forecast.short(7200) == "2h")
 
     // Budgets: explicit steps, epochs from the log, epochs from linked W&B settings, and none at all.
     let stepped = log(#"{"file":"a","totalSteps":1000,"totalEpochs":3,"points":[{"step":100,"elapsed":0,"loss":1},{"step":200,"elapsed":100,"loss":1},{"step":300,"loss":1}]}"#)

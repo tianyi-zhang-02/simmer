@@ -228,11 +228,65 @@ import WidgetCore
             : date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
     }
 
-    // The run closest to finishing, for the desktop widget.
-    func headline(_ remote:Connections,now:Date = Date()) -> (name:String,text:String)? {
-        let rows = remote.runs.compactMap { run in estimates[run.historyKey].map { (run,$0) } }
-        guard let (run,forecast) = rows.min(by:{ ($0.1.finish ?? .distantFuture) < ($1.1.finish ?? .distantFuture) }) else { return nil }
-        return (run.name,forecast.brief(now:now,alive:Self.alive(run,remote,now)))
+    struct Row: Identifiable {
+        let run:Experiment
+        let forecast:Forecast?
+        let alive:Bool
+        var id:String { run.historyKey }
+        func tone(_ now:Date) -> RunTone { RunTone(forecast,alive:alive,now:now) }
+    }
+
+    // The most recent ending within a day, so a finished run is still the first thing seen.
+    func latest(_ remote:Connections,now:Date = Date()) -> (text:String,at:Date)? {
+        let labels = ["completed":"Completed","failed":"Failed","cancelled":"Cancelled","ended":"Process exited"]
+        return remote.runs.compactMap { run -> (text:String,at:Date)? in
+            guard let label = labels[remote.status(run)] else { return nil }
+            let at = run.finishedAt ?? run.updated
+            return now.timeIntervalSince(at) < 86400 ? (run.name + " · " + label,at) : nil
+        }.max { $0.at < $1.at }
+    }
+
+    // Running experiments, the one closest to finishing first. Runs without an estimate come last.
+    func rows(_ remote:Connections,now:Date = Date()) -> [Row] {
+        remote.runs.filter { $0.state == "running" && !remote.endedRuns.contains($0.historyKey) }
+            .map { Row(run:$0,forecast:estimates[$0.historyKey],alive:Self.alive($0,remote,now)) }
+            .sorted {
+                let a = $0.forecast?.finish ?? .distantFuture, b = $1.forecast?.finish ?? .distantFuture
+                return a == b ? $0.run.name < $1.run.name : a < b
+            }
+    }
+
+    // The first thing to read: how many runs, when the next one ends, and whether anything is unconfirmed.
+    nonisolated static func headline(_ rows:[Row],now:Date) -> (text:String,warning:Bool) {
+        guard !rows.isEmpty else { return ("No runs in progress",false) }
+        let count = rows.count == 1 ? "1 run" : "\(rows.count) runs"
+        let lost = rows.filter { !$0.alive }
+        if !lost.isEmpty {
+            let since = lost.compactMap { $0.forecast?.observed }.min().map { " since " + clock($0,now) } ?? ""
+            return (count + " · " + (lost.count == rows.count ? "" : "\(lost.count) ") + "not confirmed" + since,true)
+        }
+        guard let next = rows.first(where:{ $0.forecast?.finish != nil }), let finish = next.forecast?.finish else {
+            return (count + " · no estimate yet",false)
+        }
+        let left = finish.timeIntervalSince(now)
+        if left <= 0 { return (count + " · " + next.run.name + " is past its estimate",false) }
+        return (count + " · next finishes in " + Forecast.span(left),false)
+    }
+
+    // Run lines for the desktop card, nearest finish first.
+    func cardLines(_ remote:Connections,limit:Int,now:Date = Date()) -> [(name:String,text:String,tone:RunTone)] {
+        rows(remote,now:now).filter { $0.forecast != nil }.prefix(max(0,limit)).map { row in
+            (row.run.name,row.forecast!.brief(now:now,alive:row.alive),row.tone(now))
+        }
+    }
+
+    // Time left for the nearest finish, short enough for the menu bar. A question mark means unconfirmed.
+    func menuTitle(_ remote:Connections,now:Date = Date()) -> (title:String,tip:String)? {
+        guard let row = rows(remote,now:now).first(where:{ $0.forecast?.finish != nil }),
+              let forecast = row.forecast, let finish = forecast.finish else { return nil }
+        let left = finish.timeIntervalSince(now)
+        let title = (left > 0 ? Forecast.short(left) : row.alive ? "late" : "done") + (row.alive ? "" : "?")
+        return (title,row.run.name + " · " + forecast.line(now:now,alive:row.alive))
     }
 
     // Layout preview only. Real estimates never come from here.
@@ -248,21 +302,70 @@ import WidgetCore
     }
 }
 
+// One color per state, used the same way on every surface: the accent while a run is seen running,
+// orange when nothing confirms it, yellow once it is past its estimate, gray with no estimate.
+enum RunTone {
+    case live, unconfirmed, late, waiting
+    init(_ forecast:Forecast?,alive:Bool,now:Date) {
+        guard let forecast else { self = .waiting; return }
+        if !alive { self = .unconfirmed }
+        else if let finish = forecast.finish, finish <= now { self = .late }
+        else { self = .live }
+    }
+    func color(_ palette:BenchPalette) -> Color {
+        switch self {
+        case .live: return palette.accent
+        case .unconfirmed: return .orange
+        case .late: return .yellow
+        case .waiting: return .secondary
+        }
+    }
+}
+
+// A thin progress bar in the state's color. It looks the same whether or not the window is active.
+struct StateBar: View {
+    let value:Double
+    let tone:RunTone
+    @Environment(\.benchPalette) private var palette
+    var body:some View {
+        let color = tone.color(palette)
+        GeometryReader { box in
+            ZStack(alignment:.leading) {
+                Capsule().fill(color.opacity(0.16))
+                Capsule().fill(color).frame(width:max(5,box.size.width*min(0.99,max(0,value))))
+            }
+        }.frame(height:5).accessibilityElement().accessibilityLabel("Progress")
+            .accessibilityValue("\(Int(min(0.99,max(0,value))*100)) percent")
+    }
+}
+
 extension Forecast {
     // While a run is going it is never shown as complete. Only a confirmed ending is.
     private var percent:String { "\(min(99,Int((fraction*100).rounded())))%" }
 
     // One line for a supervisor: progress, time left, expected finish, and whether it is confirmed.
-    func line(now:Date,alive:Bool) -> String {
+    // The owner picks the parts of a healthy line. A warning replaces or follows them regardless.
+    // `compact` leaves out since when, for a row that sits under a headline already saying it.
+    func line(now:Date,alive:Bool,fields:[RunField] = [.progress,.left,.finish],compact:Bool = false) -> String {
         guard let finish else { return percent + " · estimating finish" }
         let left = finish.timeIntervalSince(now), due = "~" + RunForecasts.clock(finish,now)
         let last = RunForecasts.clock(observed,now)
         if !alive {
-            return left > 0 ? percent + " · about " + Forecast.span(left) + " left · " + due + " · not confirmed since " + last
-                : "should be finished (" + due + ") · not confirmed since " + last
+            return (left > 0 ? percent + " · about " + Forecast.span(left) + " left · " + due : "should be finished (" + due + ")")
+                + (compact ? "" : " · not confirmed since " + last)
         }
         if left <= 0 { return percent + " · past its estimate (" + due + ") · still running" }
-        return percent + " · " + Forecast.span(left) + " left · " + due + (quiet(now) ? " · no new log since " + last : "")
+        var parts = [String]()
+        for field in fields {
+            switch field {
+            case .progress: parts.append(percent)
+            case .left: parts.append(Forecast.span(left) + " left")
+            case .finish: parts.append(due)
+            case .margin: if let margin, margin >= 60 { parts.append("± " + Forecast.span(margin)) }
+            case .updated: parts.append("log " + Forecast.span(now.timeIntervalSince(observed)) + " ago")
+            }
+        }
+        return parts.joined(separator:" · ") + (quiet(now) ? " · no new log since " + last : "")
     }
 
     // The same conclusion in the space of a table cell.

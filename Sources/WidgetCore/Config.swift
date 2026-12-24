@@ -2,6 +2,10 @@ import Foundation
 
 public enum Theme: String, Codable { case system, light, dark }
 public enum Section: String, Codable { case rings, summary, apps }
+// Blocks of the Overview page, in the order they are listed.
+public enum OverviewBlock: String, Codable, CaseIterable { case runs, machines, history, activity }
+// Parts of a running experiment's line. Warnings are not optional and always show.
+public enum RunField: String, Codable, CaseIterable { case progress, left, finish, margin, updated }
 public enum Metric: String, Codable {
     case cpu, memory, gpu, swap
     public var label: String {
@@ -27,6 +31,12 @@ public struct Config: Codable, Equatable {
     public var appCount = 3
     public var palette = ["305B93", "526ECB", "14857D"]
     public var ringColors = ["00A8FF", "2BDDB2"]
+    public var overview: [OverviewBlock] = [.runs, .machines, .history, .activity]
+    public var runLine: [RunField] = [.progress, .left, .finish]
+    // Run lines on the desktop card. Zero hides them.
+    public var widgetRuns = 1
+    // Time left for the run closest to finishing, beside the menu bar icon.
+    public var menuBarRun = true
 
     public init() {}
 
@@ -40,6 +50,9 @@ public struct Config: Codable, Equatable {
               (1...100).contains(config.cpuAlertPercent), (5...3600).contains(config.cpuAlertSeconds),
               (0...168).contains(config.historyHours), (0...30).contains(config.remoteHistoryDays),
               (1...10).contains(config.appCount), !config.title.isEmpty,
+              !config.overview.isEmpty, Set(config.overview).count == config.overview.count,
+              !config.runLine.isEmpty, Set(config.runLine).count == config.runLine.count,
+              (0...3).contains(config.widgetRuns),
               !config.sections.isEmpty, Set(config.sections).count == config.sections.count,
               [config.rings, config.summary].allSatisfy({ (1...2).contains($0.count) && Set($0).count == $0.count }),
               !config.rings.contains(.swap), config.ringColors.count == 2,
@@ -53,6 +66,17 @@ public struct Config: Codable, Equatable {
         fields["theme"] = theme.rawValue
         fields["palette"] = palette
         if let remoteHistoryDays { fields["remoteHistoryDays"] = remoteHistoryDays }
+        let result = try JSONSerialization.data(withJSONObject:fields,options:[.prettyPrinted,.sortedKeys,.withoutEscapingSlashes])
+        _ = try parse(result)
+        return result
+    }
+    public static func updatingDisplay(_ data: Data, overview: [OverviewBlock], runLine: [RunField], widgetRuns: Int, menuBarRun: Bool) throws -> Data {
+        _ = try parse(data)
+        guard var fields = try JSONSerialization.jsonObject(with: data) as? [String:Any] else { throw Invalid.keys }
+        fields["overview"] = overview.map(\.rawValue)
+        fields["runLine"] = runLine.map(\.rawValue)
+        fields["widgetRuns"] = widgetRuns
+        fields["menuBarRun"] = menuBarRun
         let result = try JSONSerialization.data(withJSONObject:fields,options:[.prettyPrinted,.sortedKeys,.withoutEscapingSlashes])
         _ = try parse(result)
         return result

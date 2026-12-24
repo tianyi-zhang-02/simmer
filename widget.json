@@ -10,5 +10,9 @@
   "rings": ["cpu", "memory"],
   "ringColors": ["00A8FF", "2BDDB2"],
   "summary": ["gpu", "swap"],
-  "appCount": 3
+  "appCount": 3,
+  "overview": ["runs", "machines", "history", "activity"],
+  "runLine": ["progress", "left", "finish"],
+  "widgetRuns": 1,
+  "menuBarRun": true
 }

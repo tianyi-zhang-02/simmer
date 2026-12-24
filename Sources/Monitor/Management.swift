@@ -11,15 +11,23 @@ extension Delegate: UNUserNotificationCenterDelegate, NSWindowDelegate {
     func prepareManagement() {
         model.toggle = { [weak self] in self?.toggleNotifications() }
         model.edit = { [weak self] in self?.edit() }
-        model.saveAppearance = { [weak self] original,mode,colors,days in
+        model.saveAppearance = { [weak self] original,edited in
             guard let self else { throw ResourceError("Bench is closing.") }
             let current = try Data(contentsOf:self.file)
             let latest = try Config.parse(current)
             guard original.theme == latest.theme, original.palette == latest.palette,
-                  original.remoteHistoryDays == latest.remoteHistoryDays else {
+                  original.remoteHistoryDays == latest.remoteHistoryDays, original.overview == latest.overview,
+                  original.runLine == latest.runLine, original.widgetRuns == latest.widgetRuns,
+                  original.menuBarRun == latest.menuBarRun else {
                 throw ResourceError("Settings changed in widget.json. Reopen Settings to load the latest values.")
             }
-            let data = try Config.updatingAppearance(current,theme:mode,palette:colors,remoteHistoryDays:days)
+            var data = try Config.updatingAppearance(current,theme:edited.theme,palette:edited.palette,remoteHistoryDays:edited.remoteHistoryDays)
+            // Display keys are written only when they change, so an untouched file keeps following the defaults.
+            if edited.overview != latest.overview || edited.runLine != latest.runLine
+                || edited.widgetRuns != latest.widgetRuns || edited.menuBarRun != latest.menuBarRun {
+                data = try Config.updatingDisplay(data,overview:edited.overview,runLine:edited.runLine,
+                                                  widgetRuns:edited.widgetRuns,menuBarRun:edited.menuBarRun)
+            }
             try data.write(to:self.file,options:.atomic)
             self.reload()
             self.show(self.model.sample)

@@ -10,6 +10,12 @@ struct AppearanceSheet: View {
     @State private var colors: [String]
     @State private var error = ""
     @State private var original: Config
+    @State private var pane = CommandLine.arguments.contains("--check-display") ? 1 : 0
+    @State private var panels: [OverviewBlock]
+    @State private var hidden: Set<OverviewBlock>
+    @State private var fields: Set<RunField>
+    @State private var cardRuns: Int
+    @State private var menuBar: Bool
     @Namespace private var modeMarker
     @Environment(\.accessibilityReduceMotion) private var reduced
     private var valid:Bool { colors.allSatisfy { $0.count == 6 && $0.allSatisfy(\.isHexDigit) } }
@@ -21,6 +27,12 @@ struct AppearanceSheet: View {
         _days = State(initialValue:model.appearance.remoteHistoryDays)
         _mode = State(initialValue:model.appearance.theme)
         _colors = State(initialValue:model.appearance.palette)
+        let shown = model.appearance.overview
+        _panels = State(initialValue:shown + OverviewBlock.allCases.filter { !shown.contains($0) })
+        _hidden = State(initialValue:Set(OverviewBlock.allCases).subtracting(shown))
+        _fields = State(initialValue:Set(model.appearance.runLine))
+        _cardRuns = State(initialValue:model.appearance.widgetRuns)
+        _menuBar = State(initialValue:model.appearance.menuBarRun)
     }
     private var dark: Bool { mode == .dark || (mode == .system && NSApp.effectiveAppearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua) }
     private func preset(_ i:Int) -> some View {
@@ -64,7 +76,15 @@ struct AppearanceSheet: View {
         n == 0 ? "Session only" : n == 1 ? "1 day" : "\(n) days"
     }
     private func apply() {
-        do { try model.saveAppearance(original,mode,colors,days); dismiss() }
+        var edited = original
+        edited.theme = mode
+        edited.palette = colors
+        edited.remoteHistoryDays = days
+        edited.overview = panels.filter { !hidden.contains($0) }
+        edited.runLine = lineFields
+        edited.widgetRuns = cardRuns
+        edited.menuBarRun = menuBar
+        do { try model.saveAppearance(original,edited); dismiss() }
         catch { self.error = error.localizedDescription }
     }
     private var retention: some View {
@@ -82,6 +102,108 @@ struct AppearanceSheet: View {
         }
     }
 
+    @ViewBuilder private var looks: some View {
+        HStack {
+            Text("Mode")
+            Spacer()
+            HStack(spacing:3) {
+                ForEach([Theme.system,.light,.dark],id:\.self) { choice in
+                    Button {
+                        withAnimation(reduced ? nil : .benchNavigation) { mode = choice }
+                    } label: {
+                        Text(choice.rawValue.capitalized).font(.callout.weight(.medium))
+                            .frame(width:68,height:29)
+                            .background {
+                                if mode == choice {
+                                    RoundedRectangle(cornerRadius:8).fill(Color.primary.opacity(0.12))
+                                        .matchedGeometryEffect(id:"mode",in:modeMarker)
+                                }
+                            }.contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityAddTraits(mode == choice ? .isSelected : [])
+                }
+            }.padding(3).background(Color.primary.opacity(0.04),in:RoundedRectangle(cornerRadius:10))
+
+        }
+        Divider()
+        Text("Palette").font(.headline)
+        HStack(spacing:10) { ForEach(0..<4,id:\.self) { preset($0) } }
+        VStack(spacing:6) {
+            colorRow("Accent",0)
+            colorRow("This Mac",1)
+            colorRow("Remote",2)
+        }
+        Text(valid ? "Bench adjusts contrast for light and dark surfaces." : "Enter six hexadecimal digits for each color.").font(.callout).foregroundStyle(.secondary)
+        Divider()
+        HStack {
+            Text("Task states").font(.headline)
+            Spacer()
+            TaskBadge(state:"Running")
+            TaskBadge(state:"Paused")
+            TaskBadge(state:"Failed")
+        }
+        Divider()
+        retention
+        Text("Tracked experiments have separate archives. Clear them from each run’s History.")
+            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+    }
+
+    private let panelNames:[OverviewBlock:(String,String)] = [.runs:("Running experiments","flask"),.machines:("Machines","server.rack"),
+                                                     .history:("History chart","chart.xyaxis.line"),.activity:("Activity","list.bullet")]
+    private let fieldNames:[RunField:String] = [.progress:"Progress",.left:"Time left",.finish:"Expected finish",.margin:"Margin",.updated:"Last log"]
+    // Fields keep the order they already have. A newly ticked one goes last.
+    private var lineFields:[RunField] {
+        original.runLine.filter(fields.contains) + RunField.allCases.filter { fields.contains($0) && !original.runLine.contains($0) }
+    }
+    // What is shown, and in what order. Nothing here changes what Bench records.
+    @ViewBuilder private var display: some View {
+        Text("Overview").font(.headline)
+        VStack(spacing:2) {
+            ForEach(panels.indices,id:\.self) { i in
+                let panel = panels[i]
+                HStack(spacing:8) {
+                    Toggle(isOn:Binding(get:{ !hidden.contains(panel) },set:{ on in
+                        if on { hidden.remove(panel) } else if panels.count - hidden.count > 1 { hidden.insert(panel) }
+                    })) { Label(panelNames[panel]!.0,systemImage:panelNames[panel]!.1) }.toggleStyle(.checkbox)
+                    Spacer()
+                    Button { panels.swapAt(i,i-1) } label: { Image(systemName:"chevron.up") }
+                        .disabled(i == 0).help("Move up").accessibilityLabel("Move " + panelNames[panel]!.0 + " up")
+                    Button { panels.swapAt(i,i+1) } label: { Image(systemName:"chevron.down") }
+                        .disabled(i == panels.count-1).help("Move down").accessibilityLabel("Move " + panelNames[panel]!.0 + " down")
+                }.frame(height:30).buttonStyle(.borderless)
+            }
+        }
+        Text("Blocks appear in this order. The page scrolls when they do not all fit.")
+            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+        Divider()
+        Text("Run line").font(.headline)
+        LazyVGrid(columns:Array(repeating:GridItem(.flexible(),alignment:.leading),count:3),alignment:.leading,spacing:8) {
+            ForEach(RunField.allCases,id:\.self) { field in
+                Toggle(fieldNames[field]!,isOn:Binding(get:{ fields.contains(field) },set:{ on in
+                    if on { fields.insert(field) } else if fields.count > 1 { fields.remove(field) }
+                })).toggleStyle(.checkbox)
+            }
+        }
+        if let sample = Forecast.estimate([Forecast.Sample(0,0.31),Forecast.Sample(2400,0.62)],observed:Date().addingTimeInterval(-40),basis:"epochs") {
+            Text(sample.line(now:Date(),alive:true,fields:lineFields)).monospacedDigit()
+                .padding(.horizontal,10).frame(maxWidth:.infinity,minHeight:30,alignment:.leading)
+                .background(Color.primary.opacity(0.045),in:RoundedRectangle(cornerRadius:8))
+        }
+        Text("A warning, such as a lost connection or a run past its estimate, always shows in full.")
+            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+        Divider()
+        HStack {
+            Text("Desktop card").font(.headline)
+            Spacer()
+            let counts = ["No runs","1 run","2 runs","3 runs"]
+            BenchMenu(title:"Runs on the desktop card",value:counts[cardRuns],symbol:"flask",width:166,items:counts) { cardRuns = $0 }
+        }
+        HStack {
+            Text("Menu bar").font(.headline)
+            Spacer()
+            Toggle("Time left for the next run",isOn:$menuBar).toggleStyle(.switch)
+        }
+    }
+
     var body: some View {
         let palette = BenchPalette(colors,dark:dark)
         VStack(alignment:.leading,spacing:12) {
@@ -90,51 +212,30 @@ struct AppearanceSheet: View {
                 Spacer()
                 Button("Edit JSON…") { dismiss(); model.edit() }.buttonStyle(.link)
             }
-            HStack {
-                Text("Mode")
-                Spacer()
-                HStack(spacing:3) {
-                    ForEach([Theme.system,.light,.dark],id:\.self) { choice in
-                        Button {
-                            withAnimation(reduced ? nil : .benchNavigation) { mode = choice }
-                        } label: {
-                            Text(choice.rawValue.capitalized).font(.callout.weight(.medium))
-                                .frame(width:68,height:29)
-                                .background {
-                                    if mode == choice {
-                                        RoundedRectangle(cornerRadius:8).fill(Color.primary.opacity(0.12))
-                                            .matchedGeometryEffect(id:"mode",in:modeMarker)
-                                    }
-                                }.contentShape(Rectangle())
-                        }.buttonStyle(.plain).accessibilityAddTraits(mode == choice ? .isSelected : [])
-                    }
-                }.padding(3).background(Color.primary.opacity(0.04),in:RoundedRectangle(cornerRadius:10))
-
-            }
-            Divider()
-            Text("Palette").font(.headline)
-            HStack(spacing:10) { ForEach(0..<4,id:\.self) { preset($0) } }
-            VStack(spacing:6) {
-                colorRow("Accent",0)
-                colorRow("This Mac",1)
-                colorRow("Remote",2)
-            }
-            Text(valid ? "Bench adjusts contrast for light and dark surfaces." : "Enter six hexadecimal digits for each color.").font(.callout).foregroundStyle(.secondary)
-            Divider()
-            HStack {
-                Text("Task states").font(.headline)
-                Spacer()
-                TaskBadge(state:"Running")
-                TaskBadge(state:"Paused")
-                TaskBadge(state:"Failed")
-            }
-            Divider()
-            retention
-            Text("Tracked experiments have separate archives. Clear them from each run’s History.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            HStack(spacing:3) {
+                ForEach(["Appearance","Display"].indices,id:\.self) { i in
+                    Button { pane = i } label: {
+                        Text(["Appearance","Display"][i]).font(.callout.weight(.medium)).frame(maxWidth:.infinity).frame(height:29)
+                            .background(Color.primary.opacity(pane == i ? 0.12 : 0),in:RoundedRectangle(cornerRadius:8))
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityAddTraits(pane == i ? .isSelected : [])
+                }
+            }.padding(3).background(Color.primary.opacity(0.04),in:RoundedRectangle(cornerRadius:10))
+            if pane == 0 { looks } else { display }
             if !error.isEmpty { Text(error).foregroundStyle(.red).fixedSize(horizontal:false,vertical:true) }
             HStack {
-                Button("Reset colors") { mode = .system; colors = Config().palette }.buttonStyle(BenchButton(quiet:true))
+                if pane == 0 {
+                    Button("Reset colors") { mode = .system; colors = Config().palette }.buttonStyle(BenchButton(quiet:true))
+                } else {
+                    Button("Reset display") {
+                        let base = Config()
+                        panels = base.overview
+                        hidden = []
+                        fields = Set(base.runLine)
+                        cardRuns = base.widgetRuns
+                        menuBar = base.menuBarRun
+                    }.buttonStyle(BenchButton(quiet:true))
+                }
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).buttonStyle(BenchButton())
                 Button("Apply") {

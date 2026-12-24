@@ -32,6 +32,10 @@ instance. Quit it first, after checking that no transfer is active.
 - `Sources/Agent` is `monitorctl`, the JSON command line described in
   [AGENT-USAGE.md](AGENT-USAGE.md).
 - `Sources/Metrics` is the C sampler.
+- `Sources/Widget` is the system desktop widget, a sandboxed extension
+  built into `Bench.app/Contents/PlugIns`. It shares one file with the
+  core, `WidgetCore/WidgetStatus.swift`, and reads the status the app
+  writes. It cannot use the rest of the core.
 - `Resources` holds the Python helpers. They read logs and move files,
   locally or over SSH from standard input. Nothing is installed remotely.
 - `Tests` holds the Swift test programs and Python unit tests.
@@ -99,13 +103,21 @@ Bench.app/Contents/MacOS/Monitor --check --check-demo --check-forecast
 Bench.app/Contents/MacOS/Monitor --check --check-demo --check-compare --check-training
 Bench.app/Contents/MacOS/Monitor --check --check-demo --check-compare --check-training --four
 Bench.app/Contents/MacOS/Monitor --check --check-demo --check-charts
+Bench.app/Contents/MacOS/Monitor --check --check-demo --check-appearance --check-display
 ```
 
 `--check` starts no polling, sends no notification and leaves the transfer
 queue alone. `--check-demo` swaps in a placeholder host and placeholder
 apps. Without it the images show your own SSH aliases, apps and load, so
 never share those. `--four` renders four runs in the dark appearance.
+`--check-appearance` captures the Settings sheet, on its Display pane when
+`--check-display` is added.
 Fixtures show layout. They do not prove that real logs can be read.
+
+A copy of the app built somewhere else carries the desktop widget too, and
+macOS may register the widget from that copy. Delete `Contents/PlugIns`
+from a throwaway copy and sign it again before you launch it. The widget
+itself can only be checked by eye, in the system's widget gallery.
 
 For manual checks of the comparison sheet, compare two cached runs, look at
 Parameters with the filter on and off, select one metric and then four,

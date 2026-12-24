@@ -44,5 +44,14 @@ swiftc "${overlay[@]}" -O "${flags[@]}" Sources/Monitor/*.swift -o "$app/Content
 swiftc "${overlay[@]}" -O "${flags[@]}" Sources/Agent/main.swift -o "$app/Contents/MacOS/monitorctl"
 cp Resources/provider_progress.py Resources/transfer.py Resources/remote_library.py Resources/training_log.py Resources/wandb_cloud.py Resources/wandb_local.py Resources/wandb_remote.py "$app/Contents/Resources/"
 cp Info.plist "$app/Contents/"
+# The desktop widget is a sandboxed extension for macOS 14 and later. It is signed first, with its
+# own entitlements, so the app's signature seals it as it is.
+widget="$app/Contents/PlugIns/BenchWidget.appex"
+mkdir -p "$widget/Contents/MacOS"
+swiftc "${overlay[@]}" -O -target "$(uname -m)-apple-macos14.0" -parse-as-library -application-extension \
+    Sources/WidgetCore/WidgetStatus.swift Sources/Widget/*.swift \
+    -Xlinker -e -Xlinker _NSExtensionMain -o "$widget/Contents/MacOS/BenchWidget"
+cp Sources/Widget/Info.plist "$widget/Contents/"
+codesign --force --sign - --entitlements Sources/Widget/BenchWidget.entitlements "$widget"
 codesign --force --sign - "$app"
 echo "$PWD/$app"

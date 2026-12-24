@@ -304,6 +304,14 @@ struct Sidebar: View {
         }
         .padding(.horizontal,12).padding(.vertical,20).frame(width:192)
             .background { Glass(); palette.accent.opacity(dark ? 0.065 : 0.055) }
+            // Command-1 to Command-6 follow the sidebar from top to bottom.
+            .background {
+                let pages = [(0,0),(3,0),(3,1),(3,2),(1,0),(2,0)]
+                ForEach(pages.indices,id:\.self) { i in
+                    Button("") { navigate(pages[i].0,pages[i].1) }
+                        .keyboardShortcut(KeyEquivalent(Character(String(i+1))),modifiers:.command)
+                }.opacity(0).accessibilityHidden(true)
+            }
     }
 }
 
@@ -377,6 +385,8 @@ private struct ActivitySummary:View {
     @ObservedObject var downloads:Downloads
     @ObservedObject private var forecasts = RunForecasts.shared
     let openApp:(String)->Void
+    // Overview already lists running experiments in their own block.
+    var runsShown = false
     @State private var filter = 0
     @Environment(\.benchPalette) private var palette
     private var runs:[Experiment] {
@@ -433,7 +443,7 @@ private struct ActivitySummary:View {
             if let error = remote.registryError { Text(error).font(.caption).foregroundStyle(.orange) }
             ScrollView {
                 VStack(spacing:2) {
-                    if filter == 0 || filter == 1 {
+                    if (filter == 0 && !runsShown) || filter == 1 {
                         ForEach(experiments) { run in
                             let now = Date()
                             let estimate = forecasts.estimates[run.historyKey]?.brief(now:now,alive:RunForecasts.alive(run,remote,now))
@@ -504,16 +514,29 @@ struct WorkspaceOverview:View {
             if remote.selected.isEmpty { remote.choosing = true } else { model.page = 5 }
         }
     }
+    // The owner chooses the blocks and their order. The page scrolls when they do not all fit.
     var body:some View {
-        VStack(spacing:14) {
-            HStack(spacing:14) {
-                localTile.enter(model.presentation)
-                remoteTile.enter(model.presentation,after:0.045)
-            }
-            DeviceHistory(points:model.points,remote:remote)
-                .padding(.horizontal,17).padding(.vertical,12).benchSurface()
-            ActivitySummary(model:model,remote:remote,downloads:model.downloads,openApp:openApp)
-                .enter(model.presentation,after:0.1)
+        let panels = model.appearance.overview
+        ScrollView {
+            VStack(spacing:14) {
+                ForEach(panels,id:\.self) { panel in
+                    switch panel {
+                    case .runs:
+                        RunsPanel(model:model,remote:remote).enter(model.presentation)
+                    case .machines:
+                        HStack(spacing:14) {
+                            localTile.enter(model.presentation)
+                            remoteTile.enter(model.presentation,after:0.045)
+                        }
+                    case .history:
+                        DeviceHistory(points:model.points,remote:remote)
+                            .padding(.horizontal,17).padding(.vertical,12).benchSurface()
+                    case .activity:
+                        ActivitySummary(model:model,remote:remote,downloads:model.downloads,openApp:openApp,runsShown:panels.contains(.runs))
+                            .frame(height:panels.count == 1 ? 420 : 186).enter(model.presentation,after:0.1)
+                    }
+                }
+            }.padding(.bottom,2)
         }
     }
 }

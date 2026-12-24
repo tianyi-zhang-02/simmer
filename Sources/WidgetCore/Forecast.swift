@@ -28,6 +28,16 @@ public struct Forecast: Codable, Equatable {
         return minutes % 60 == 0 ? "\(hours)h" : "\(hours)h \(minutes % 60)m"
     }
 
+    // The same span in the width of a menu bar item.
+    public static func short(_ seconds: Double) -> String {
+        let minutes = Int((max(0, seconds) / 60).rounded())
+        if minutes < 1 { return "<1m" }
+        if minutes < 60 { return "\(minutes)m" }
+        let hours = minutes / 60
+        if hours >= 48 { return "\(hours / 24)d \(hours % 24)h" }
+        return minutes % 60 == 0 ? "\(hours)h" : "\(hours)h \(minutes % 60)m"
+    }
+
     public struct Progress: Equatable {
         public let basis: String
         public let latest: Double      // at the newest point, with or without a time

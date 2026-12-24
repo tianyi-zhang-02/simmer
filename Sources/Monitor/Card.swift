@@ -38,7 +38,7 @@ struct Card: View {
     let sample:Snapshot
     let invalid:Bool
     var issue:Issue?
-    var run:(name:String,text:String)?
+    var runs:[(name:String,text:String,tone:RunTone)] = []
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var systemReduced
     @Namespace private var picker
@@ -140,15 +140,17 @@ struct Card: View {
                     }.padding(.top,14)
                 }
             }
-            if let run {
-                // The run closest to finishing, wherever it is running.
-                Divider().padding(.top,12)
-                HStack(spacing:7) {
-                    Image(systemName:"flask").foregroundStyle(palette.accent).frame(width:16)
-                    Text(run.name).truncationMode(.middle)
-                    Spacer(minLength:6)
-                    Text(run.text).monospacedDigit().foregroundStyle(.secondary).fixedSize()
-                }.font(.system(size:12,weight:.medium)).frame(height:20).padding(.top,9)
+            if !runs.isEmpty {
+                // The runs closest to finishing, wherever they are running.
+                Divider().padding(.top,12).padding(.bottom,5)
+                ForEach(runs.indices,id:\.self) { i in
+                    HStack(spacing:7) {
+                        Circle().fill(runs[i].tone.color(palette)).frame(width:7,height:7).frame(width:16)
+                        Text(runs[i].name).truncationMode(.middle)
+                        Spacer(minLength:6)
+                        Text(runs[i].text).monospacedDigit().foregroundStyle(.secondary).fixedSize()
+                    }.font(.system(size:12,weight:.medium)).frame(height:20).padding(.top,4)
+                }
             }
         }
         .lineLimit(1).padding(.horizontal,20).padding(.vertical,16)

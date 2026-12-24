@@ -81,6 +81,24 @@ struct ResourcesView: View {
     @State private var linkCloud:Experiment?
     @ObservedObject private var cloud = WandbSync.shared
     @ObservedObject private var forecasts = RunForecasts.shared
+    @State private var allRuns = false
+    // Still going, as far as Bench knows. A lost connection does not take a run off this list.
+    private func active(_ run:Experiment) -> Bool {
+        ["running","queued","paused"].contains(run.state) && remote.status(run) != "ended"
+    }
+    private var listed:[Experiment] {
+        let live = runs.filter(active)
+        return allRuns || live.isEmpty ? runs : live
+    }
+    private func scope(_ label:String,all:Bool,enabled:Bool = true) -> some View {
+        let on = (allRuns || !runs.contains(where:active)) == all
+        return Button { allRuns = all } label: {
+            Text(label).font(.system(size:12,weight:.medium)).foregroundStyle(on ? Color.primary : Color.secondary)
+                .padding(.horizontal,9).frame(height:26)
+                .background(Color.primary.opacity(on ? 0.075 : 0),in:RoundedRectangle(cornerRadius:8))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).disabled(!enabled).accessibilityAddTraits(on ? .isSelected : [])
+    }
     @State private var forecastDetail:String? = CommandLine.arguments.contains("--check-forecast")
         && CommandLine.arguments.contains("--check") ? forecastFixtures()[1].historyKey : nil
     @State private var importingLog = false
@@ -270,6 +288,13 @@ struct ResourcesView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("Tracked runs").font(.title3.bold())
+                if !runs.isEmpty {
+                    let live = runs.filter(active).count
+                    HStack(spacing:3) {
+                        scope("Active  \(live)",all:false,enabled:live > 0)
+                        scope("All  \(runs.count)",all:true)
+                    }
+                }
                 Button {
                     model.comparing = true
                 } label: {
@@ -296,7 +321,7 @@ struct ResourcesView: View {
                     Button("Browse Processes") { model.page = 2 }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                List(runs) { run in
+                List(listed) { run in
                     let task = model.sample.processes.first { $0.pid == run.pid && $0.start == run.start }
                     VStack(alignment: .leading, spacing: 7) {
                         HStack {
@@ -331,10 +356,10 @@ struct ResourcesView: View {
                             // One line carries the conclusion. Its basis opens on demand.
                             let now = Date(), alive = RunForecasts.alive(run,remote,now), open = forecastDetail == run.historyKey
                             HStack {
-                                ProgressView(value:min(0.99,forecast.fraction)).frame(maxWidth:220)
+                                StateBar(value:forecast.fraction,tone:RunTone(forecast,alive:alive,now:now)).frame(width:220)
                                 Button { forecastDetail = open ? nil : run.historyKey } label: {
                                     HStack(spacing:6) {
-                                        Text(forecast.line(now:now,alive:alive)).monospacedDigit()
+                                        Text(forecast.line(now:now,alive:alive,fields:model.appearance.runLine)).monospacedDigit()
                                             .foregroundStyle(alive ? Color.primary : Color.orange)
                                         Image(systemName:open ? "chevron.up" : "chevron.down").font(.caption2).foregroundStyle(.secondary)
                                     }.contentShape(Rectangle())
@@ -374,7 +399,7 @@ struct ResourcesView: View {
                             if let cpu = task?.cpu { Text(String(format: "%.1f%% CPU", cpu)) }
                             if let bytes = task?.bytes { Text(sizeText(Int64(bytes))) }
                             Spacer()
-                            Text(run.updated, style: .relative)
+                            (Text("updated ") + Text(run.updated, style: .relative) + Text(" ago")).help("Last change to this run's record")
                         }.font(.caption).foregroundStyle(.secondary)
                         if let job = remote.job(run), job.windows {
                             HStack(spacing:13) {
