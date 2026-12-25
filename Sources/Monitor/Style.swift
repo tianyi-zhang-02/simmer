@@ -273,6 +273,33 @@ struct RowButton: ButtonStyle {
         }
     }
 }
+// The app's own switch. The system's takes the system accent and turns gray whenever its window
+// is not in front, so the same page would look different from one moment to the next.
+struct BenchSwitch: ToggleStyle {
+    var small = false
+    func makeBody(configuration: Configuration) -> some View { Face(config:configuration,small:small) }
+    private struct Face: View {
+        let config: ToggleStyleConfiguration
+        let small: Bool
+        @Environment(\.isEnabled) private var enabled
+        @Environment(\.accessibilityReduceMotion) private var reduced
+        var body: some View {
+            let wide = small ? 30.0 : 36.0, tall = small ? 18.0 : 21.0
+            Button { config.isOn.toggle() } label: {
+                HStack(spacing:9) {
+                    config.label
+                    Capsule().fill(config.isOn ? Color.sage : Color.primary.opacity(0.2)).frame(width:wide,height:tall)
+                        .overlay(alignment:config.isOn ? .trailing : .leading) {
+                            Circle().fill(Color.white).shadow(color:.black.opacity(0.2),radius:1,y:0.5).padding(2)
+                        }
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain).opacity(enabled ? 1 : 0.45)
+                .animation(reduced ? nil : .easeOut(duration:0.14),value:config.isOn)
+                .accessibilityValue(config.isOn ? "On" : "Off")
+        }
+    }
+}
+
 // A short choice in the app's own look, where the system's control would bring its own blue. The
 // chosen one sits on a pill that slides to the next.
 struct BenchSegments<Value: Hashable>: View {

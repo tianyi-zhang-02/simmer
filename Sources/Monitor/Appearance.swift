@@ -212,7 +212,7 @@ struct AppearanceSheet: View {
         HStack {
             Text("Menu bar").font(.headline)
             Spacer()
-            Toggle("Time left for the next run",isOn:$menuBar).toggleStyle(.switch)
+            Toggle("Time left for the next run",isOn:$menuBar).toggleStyle(BenchSwitch())
         }
     }
 

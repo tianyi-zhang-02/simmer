@@ -75,8 +75,8 @@ comes with a migration.
   what the user does: a page change, a row that opens, a hover. `rolling` in
   `Motion.swift` is for values that change about once a minute.
 - Use the app's own controls where the system's would bring its blue:
-  `BenchMenu` for a menu, `BenchSegments` for a short choice, `RowButton`
-  for a line that can be clicked. Gold marks the selected place in the
+  `BenchMenu` for a menu, `BenchSegments` for a short choice, `BenchSwitch`
+  for a switch, `RowButton` for a line that can be clicked. Gold marks the selected place in the
   sidebar and nothing else. Green, amber and red are for states.
 
 ## Comparing runs
@@ -121,12 +121,20 @@ Bench.app/Contents/MacOS/Monitor --check --check-demo --check-forecast --check-p
 ```
 
 `--check` starts no polling, sends no notification and leaves the transfer
-queue alone. `--check-demo` swaps in a placeholder host and placeholder
-apps. Without it the images show your own SSH aliases, apps and load, so
-never share those. Even with it, Processes and Storage show what is on
-this machine, Experiments lists your own runs unless `--check-forecast` is
-added, and a model opened in the Library shows its real path. Look at an
-image before sharing it, and do not share those pages.
+queue alone. It also ignores the pointer, so a picture does not depend on
+where the pointer happens to be. Without `--check-demo` the images show
+your own SSH aliases, runs, apps, folders and load, so never share those.
+
+`--check-demo` replaces everything that belongs to the machine with the
+stand-ins in `Monitor/Demo.swift`: the SSH host, the runs, the apps and
+processes, the model library and its servers, the indexed folders, the
+drive, the hour of load and the size of the machine. Each picture is then
+read back with on-device text recognition and the check fails with exit
+code 12 if it shows the user name, the home folder, a real SSH host, a
+tracked run or a W&B account or project of this machine. The message names
+the kind of thing and never its value. A page that reads new data from the
+machine needs a stand-in there, or the check stops. Recognition can misread
+a name, so look at an image before sharing it all the same.
 `--four` renders four runs in the dark appearance.
 `--check-details` opens the first run's details on Overview and one
 model's details in the Library.

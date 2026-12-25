@@ -128,7 +128,8 @@ struct ResourcesView: View {
     @State private var linkCloud:Experiment?
     @ObservedObject private var cloud = WandbSync.shared
     @ObservedObject private var forecasts = RunForecasts.shared
-    @State private var allRuns = false
+    // A capture meant to be shared starts on every run, so the page shows more than the one that is active.
+    @State private var allRuns = Demo.on
     // Still going, as far as Bench knows. A lost connection does not take a run off this list.
     private func active(_ run:Experiment) -> Bool {
         ["running","queued","paused"].contains(run.state) && remote.status(run) != "ended"
@@ -213,7 +214,7 @@ struct ResourcesView: View {
             .background(alignment:.bottom) { if tab == 1 { Divider() } }
             if tab == 0 {
                 HStack(spacing:12) {
-                    Toggle("Auto-discover",isOn:$remote.autoDiscover).toggleStyle(.switch).controlSize(.small).tint(Color.sage)
+                    Toggle("Auto-discover",isOn:$remote.autoDiscover).toggleStyle(BenchSwitch(small:true))
                         .help("Match TensorBoard, W&B and training logs to active processes every 45 seconds. Manual links take priority.")
                     if remote.autoDiscover {
                         ForEach(remote.selected.isEmpty ? [""] : ["",remote.selected],id:\.self) { host in
@@ -248,7 +249,7 @@ struct ResourcesView: View {
                 case 0: experiments
                 case 1:
                     switch downloads.page {
-                    case 0: LibraryView(downloads: downloads, library: library, services: services, disks:Drive.list().map(\.destination))
+                    case 0: LibraryView(downloads: downloads, library: library, services: services, disks:Drive.shown().map(\.destination))
                     default: models
                     }
                 default: storage
@@ -620,8 +621,14 @@ struct ResourcesView: View {
     }
     private func refresh() {
         do {
-            settings = try registry.preferences()
-            runs = try registry.combinedExperiments()
+            if Connections.demo {
+                // A capture meant to be shared lists made-up runs and the default ports.
+                settings = Registry.Settings()
+                runs = Demo.runs
+            } else {
+                settings = try registry.preferences()
+                runs = try registry.combinedExperiments()
+            }
             selectedKeys = selection.map(\.historyKey)
             if CommandLine.arguments.contains("--check-compare") && CommandLine.arguments.contains("--check") {
                 runs = comparisonFixtures()
@@ -635,6 +642,13 @@ struct ResourcesView: View {
         catch { self.error = error.localizedDescription }
     }
     private func change(_ edit: (inout Registry.Settings) -> Void) {
+        if Connections.demo {
+            // A check never writes the owner's settings.
+            var value = settings
+            edit(&value)
+            settings = value
+            return
+        }
         do {
             var value = try registry.preferences()
             edit(&value)
@@ -648,6 +662,13 @@ struct ResourcesView: View {
     }
     private func probe() async {
         refresh()
+        if Connections.demo {
+            library = Demo.library
+            free = Demo.drives[0].free
+            services = Demo.services
+            checked = Date()
+            return
+        }
         library = await Task.detached(priority: .utility) { ModelLibrary.scan(extra:Drive.list().dropFirst().map(\.store)) }.value
         free = Drive.list().first?.free ?? 0
         let result = await ModelService.discover(settings.ports)
@@ -655,6 +676,13 @@ struct ResourcesView: View {
     }
     private func scan() {
         guard !scanning else { return }
+        if Connections.demo {
+            drives = Demo.drives
+            drive = drives[0].id
+            inventory = Demo.inventory
+            scanned = Date()
+            return
+        }
         drives = Drive.list()
         Events.shared.storage("",drives.map(\.destination))
         if !drives.contains(where: { $0.id == drive }) { drive = drives.first?.id ?? "" }

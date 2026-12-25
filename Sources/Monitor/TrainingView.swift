@@ -446,7 +446,7 @@ private struct ParameterTable:View {
             HStack {
                 Text("Parameters · "+String(keys.count)).font(.headline)
                 Spacer()
-                if runs.count > 1 { Toggle("Differences only",isOn:$onlyDifferences).toggleStyle(.switch).controlSize(.small) }
+                if runs.count > 1 { Toggle("Differences only",isOn:$onlyDifferences).toggleStyle(BenchSwitch(small:true)) }
             }
             TextField("Filter parameters",text:$search).textFieldStyle(.roundedBorder)
             if keys.isEmpty { Text(search.isEmpty ? "No parameter differences found." : "No matching parameters.").foregroundStyle(.secondary) }

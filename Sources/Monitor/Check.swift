@@ -75,6 +75,11 @@ func comparisonSeries(_ key:String) -> [RunPoint] {
 
 extension Delegate {
     func check() {
+        // A picture must not depend on where the owner's pointer happens to be, and a stray click
+        // on a window of the check must not change what it shows. The check drives its windows
+        // through the model and never through events.
+        NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .mouseEntered, .mouseExited, .cursorUpdate, .leftMouseDown, .leftMouseUp,
+                                                    .leftMouseDragged, .rightMouseDown, .rightMouseUp, .scrollWheel]) { _ in nil }
         var sample = Snapshot()
         sample.values[.memory] = 0.42
         let series = [0.0,60,400,460].map { DeviceReading(Point(sample,date:Date(timeIntervalSince1970:$0))) }
@@ -145,6 +150,7 @@ extension Delegate {
                 // Stand-ins for the owner's own apps and load.
                 snapshot.apps = [("/System/Applications/Utilities/Terminal.app",2_310_000_000),("/System/Applications/Preview.app",1_480_000_000),
                                  ("/System/Applications/Notes.app",620_000_000)].map { AppUsage(id:$0.0,bytes:$0.1) }
+                snapshot.processes = Demo.processes
                 snapshot.values = [.cpu:0.23,.memory:0.58,.gpu:0.31,.swap:0]
                 snapshot.thermal = .nominal
             }
@@ -155,7 +161,7 @@ extension Delegate {
                     self.checkReload(snapshot)
                     let pages = {
                         self.model.sample = snapshot
-                        self.model.points = saved + [first, Point(snapshot)]
+                        self.model.points = Connections.demo ? Demo.history(to: snapshot) : saved + [first, Point(snapshot)]
                         self.openDashboard()
                         if CommandLine.arguments.contains("--check-reduced") {
                             precondition(self.dashboard?.alphaValue == 1)
@@ -181,7 +187,7 @@ extension Delegate {
         model.resourceTab = index >= 9 ? 1 : min(2, max(0, index - 3))
         if (index == 10 || index == 16) && CommandLine.arguments.contains("--check-meters") {
             if index == 16 { dashboard?.appearance = NSAppearance(named:.aqua) }
-            let disk = Drive.list().first!.destination
+            let disk = Drive.shown().first!.destination
             model.downloads.configure(QueueLimits(parallel:4,totalMB:20))
             let names = ["Qwen3-8B","Gemma 3 · 4B","Whisper large-v3","Llama 3.2 · 3B"]
             model.downloads.jobs = names.enumerated().map { i,name in
@@ -210,6 +216,7 @@ extension Delegate {
             view.cacheDisplay(in: view.bounds, to: rep)
             try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: ".build/page-\(index).png"))
             print("Dashboard", index, view.bounds.size)
+            self.shareable("page \(index)", rep)
             if index == 7 && !self.remote.selected.isEmpty, let card = self.host {
                 @MainActor func press(_ x:CGFloat) {
                     let point = NSPoint(x:card.bounds.width*x,y:card.isFlipped ? 69 : card.bounds.height-69)
@@ -252,6 +259,7 @@ extension Delegate {
                     guard let sheet = self.dashboard?.attachedSheet?.contentView,let image = sheet.bitmapImageRepForCachingDisplay(in:sheet.bounds) else { exit(8) }
                     sheet.cacheDisplay(in:sheet.bounds,to:image)
                     try! image.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:".build/compare.png"))
+                    self.shareable("the comparison sheet", image)
                     print("Comparison sheet",sheet.bounds.size)
                     self.model.comparing = false
                     DispatchQueue.main.asyncAfter(deadline:.now()+0.6) {
@@ -266,6 +274,7 @@ extension Delegate {
                     guard let sheet = self.dashboard?.attachedSheet?.contentView,let image = sheet.bitmapImageRepForCachingDisplay(in:sheet.bounds) else { exit(7) }
                     sheet.cacheDisplay(in:sheet.bounds,to:image)
                     try! image.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:".build/experiment-chart.png"))
+                    self.shareable("the experiment chart", image)
                     print("Experiment history sheet",sheet.bounds.size)
                     self.model.historyRun = nil
                     self.checkPage(4)
@@ -277,6 +286,7 @@ extension Delegate {
                           let image = sheet.bitmapImageRepForCachingDisplay(in:sheet.bounds) else { exit(4) }
                     sheet.cacheDisplay(in:sheet.bounds,to:image)
                     try! image.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:".build/appearance.png"))
+                    self.shareable("the settings sheet", image)
                     self.model.settingsOpen = false
                     self.model.appearance.palette = ["8759C6","D55E76","168D87"]
                     self.checkPage(1)
@@ -360,7 +370,30 @@ extension Delegate {
             view.cacheDisplay(in: view.bounds, to: rep)
             let url = URL(fileURLWithPath: ".build/\(name ?? theme.rawValue).png")
             try! rep.representation(using: .png, properties: [:])!.write(to: url)
+            self.shareable(name ?? "the widget", rep)
             done()
         }
     }
+
+    // A demo capture is meant to be shared, so the picture is read back before the check goes on.
+    // What it finds is named by its kind and never by its value.
+    @MainActor private func shareable(_ what: String, _ picture: NSBitmapImageRep) {
+        guard Connections.demo else { return }
+        if !Self.readerProven {
+            // The reader has to see a name on a picture before its silence means anything.
+            let sample = ImageRenderer(content: Text(verbatim: NSHomeDirectory() + "/Projects").font(.system(size: 13))
+                .foregroundColor(.black).padding(20).background(Color.white))
+            sample.scale = 2
+            guard let image = sample.cgImage, Demo.leak(in: image) != nil else {
+                print("The demo reader could not read a test picture, so the captures are unchecked")
+                exit(12)
+            }
+            Self.readerProven = true
+        }
+        guard let image = picture.cgImage else { print("The demo capture of \(what) could not be read back"); exit(12) }
+        guard let found = Demo.leak(in: image) else { return }
+        print("The demo capture of \(what) shows \(found)")
+        exit(12)
+    }
+    @MainActor private static var readerProven = false
 }

@@ -146,6 +146,11 @@ import WidgetCore
     func loadRuns() {
         // The finish-estimate preview keeps its fixtures instead of the real registry.
         if checking && CommandLine.arguments.contains("--check-forecast") { return }
+        // A capture meant to be shared lists made-up runs.
+        if Self.demo {
+            if runs.isEmpty { runs = Demo.runs }
+            return
+        }
         do {
             let latest = try Registry.shared.experiments()
             if latest.count != runs.count || zip(latest,runs).contains(where:{ $0.id != $1.id || $0.updated != $1.updated }) { runs = latest }
@@ -526,10 +531,12 @@ struct WorkspaceOverview:View {
     }
     private var localTile:some View {
         let machine = ProcessInfo.processInfo
-        let ram = ByteCountFormatter.string(fromByteCount:Int64(machine.physicalMemory),countStyle:.memory)
+        // A capture meant to be shared describes a stand-in machine.
+        let installed = Connections.demo ? Demo.memory : machine.physicalMemory, cores = Connections.demo ? Demo.cores : machine.processorCount
+        let ram = ByteCountFormatter.string(fromByteCount:Int64(installed),countStyle:.memory)
         let values = [Metric.cpu,.memory,.gpu].map { metric in model.sample.values[metric].map { $0*100 } }
-        let memory = model.sample.values[.memory].map { String(format:"%.1f GiB",$0*Double(machine.physicalMemory)/1073741824) } ?? "—"
-        return DeviceTile(title:"This Mac",symbol:"laptopcomputer",detail:"\(machine.processorCount) cores  ·  \(ram) memory",
+        let memory = model.sample.values[.memory].map { String(format:"%.1f GiB",$0*Double(installed)/1073741824) } ?? "—"
+        return DeviceTile(title:"This Mac",symbol:"laptopcomputer",detail:"\(cores) cores  ·  \(ram) memory",
                           state:model.issues.first?.label ?? "Local",warning:!model.issues.isEmpty,color:palette.local,
                           readings:values,footer:"RAM  \(memory) used     ·     Swap  \(model.sample.display(.swap))",
                           charted:charted,chart:chart) { model.page = 4 }

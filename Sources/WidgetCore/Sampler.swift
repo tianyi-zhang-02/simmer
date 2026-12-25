@@ -19,6 +19,9 @@ public struct ProcessUsage: Identifiable {
     public let bytes: UInt64?
     public let cpu: Double?
     public let app: String?
+    public init(name: String, pid: Int32, start: UInt64, bytes: UInt64?, cpu: Double?, app: String?) {
+        self.name = name; self.pid = pid; self.start = start; self.bytes = bytes; self.cpu = cpu; self.app = app
+    }
 }
 
 final class Totals {
