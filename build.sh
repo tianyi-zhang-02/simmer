@@ -35,10 +35,24 @@ if [[ ${1:-} == test ]]; then
     /usr/bin/python3 -B Tests/test_transfer.py
     exit
 fi
+if [[ ${1:-} == widget-preview ]]; then
+    # The desktop widget cannot be captured on the desktop, so its views are drawn to .build instead.
+    swiftc "${overlay[@]}" -target "$(uname -m)-apple-macos14.0" -parse-as-library -D BENCH_WIDGET_PREVIEW \
+        Sources/WidgetCore/WidgetStatus.swift Sources/Widget/*.swift Tools/WidgetPreview.swift -o .build/widget-preview
+    .build/widget-preview .build
+    exit
+fi
+if [[ ${1:-} == icon ]]; then
+    # The site carries two copies of the icon. This redraws them from the same code as the app's.
+    swiftc "${overlay[@]}" -parse-as-library Tools/Icon.swift Sources/Monitor/PetArt.swift -o .build/icon
+    .build/icon docs/assets
+    exit
+fi
 app="Bench.app"
 mkdir -p "$app/Contents/MacOS"
 mkdir -p .build/Bench.iconset "$app/Contents/Resources"
-swiftc "${overlay[@]}" Tools/Icon.swift -o .build/icon
+# The icon is the pet at home, so it is drawn by the pet's own code.
+swiftc "${overlay[@]}" -parse-as-library Tools/Icon.swift Sources/Monitor/PetArt.swift -o .build/icon
 .build/icon
 swiftc "${overlay[@]}" -O "${flags[@]}" Sources/Monitor/*.swift -o "$app/Contents/MacOS/Monitor"
 swiftc "${overlay[@]}" -O "${flags[@]}" Sources/Agent/main.swift -o "$app/Contents/MacOS/monitorctl"

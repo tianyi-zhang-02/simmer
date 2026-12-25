@@ -16,6 +16,7 @@ struct AppearanceSheet: View {
     @State private var fields: Set<RunField>
     @State private var cardRuns: Int
     @State private var menuBar: Bool
+    @State private var style: WidgetStyle
     @Namespace private var modeMarker
     @Environment(\.accessibilityReduceMotion) private var reduced
     private var valid:Bool { colors.allSatisfy { $0.count == 6 && $0.allSatisfy(\.isHexDigit) } }
@@ -33,6 +34,7 @@ struct AppearanceSheet: View {
         _fields = State(initialValue:Set(model.appearance.runLine))
         _cardRuns = State(initialValue:model.appearance.widgetRuns)
         _menuBar = State(initialValue:model.appearance.menuBarRun)
+        _style = State(initialValue:model.appearance.widgetStyle)
     }
     private var dark: Bool { mode == .dark || (mode == .system && NSApp.effectiveAppearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua) }
     private func preset(_ i:Int) -> some View {
@@ -84,6 +86,7 @@ struct AppearanceSheet: View {
         edited.runLine = lineFields
         edited.widgetRuns = cardRuns
         edited.menuBarRun = menuBar
+        edited.widgetStyle = style
         do { try model.saveAppearance(original,edited); dismiss() }
         catch { self.error = error.localizedDescription }
     }
@@ -192,7 +195,16 @@ struct AppearanceSheet: View {
             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
         Divider()
         HStack {
-            Text("Desktop card").font(.headline)
+            Text("Floating widget").font(.headline)
+            Spacer()
+            let styles = ["Pet","Card"]
+            BenchMenu(title:"Floating widget style",value:style == .pet ? "Pet" : "Card",symbol:style == .pet ? "flame" : "rectangle.portrait",
+                      width:166,items:styles) { style = $0 == 0 ? .pet : .card }
+        }
+        Text(style == .pet ? "A small flame that grows as the run gets on. Click it for the details, double-click for the card."
+             : "The card of gauges, always open.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+        HStack {
+            Text("Runs on the card").font(.headline)
             Spacer()
             let counts = ["No runs","1 run","2 runs","3 runs"]
             BenchMenu(title:"Runs on the desktop card",value:counts[cardRuns],symbol:"flask",width:166,items:counts) { cardRuns = $0 }
@@ -234,6 +246,7 @@ struct AppearanceSheet: View {
                         fields = Set(base.runLine)
                         cardRuns = base.widgetRuns
                         menuBar = base.menuBarRun
+                        style = base.widgetStyle
                     }.buttonStyle(BenchButton(quiet:true))
                 }
                 Spacer()
@@ -250,7 +263,7 @@ struct AppearanceSheet: View {
                 Text(days == 0 ? "All saved remote device readings will be deleted from this Mac. Local history is unchanged." :
                         "Saved readings older than " + period(days) + " will be deleted for all remote machines. Local history is unchanged.")
             }
-            .background(ZStack { Color(nsColor:.windowBackgroundColor); palette.accent.opacity(0.035) })
+            .background(Paper())
             .tint(palette.accent).environment(\.colorScheme,dark ? .dark : .light)
     }
 }

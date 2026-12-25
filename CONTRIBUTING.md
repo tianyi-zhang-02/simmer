@@ -38,7 +38,10 @@ instance. Quit it first, after checking that no transfer is active.
   writes. It cannot use the rest of the core.
 - `Resources` holds the Python helpers. They read logs and move files,
   locally or over SSH from standard input. Nothing is installed remotely.
-- `Tests` holds the Swift test programs and Python unit tests.
+- `Tests` holds the Swift test programs and Python unit tests. The queue
+  tests build `LibraryView.swift` and `Style.swift` with the transfer
+  sources and without the rest of the app, so those two files cannot use
+  `Motion.swift` (`checkReducedMotion`, `checkDetails`, `.benchNavigation`).
 - `docs` is the website served by GitHub Pages.
 
 Some internal names predate the name Bench: the executable is `Monitor`,
@@ -65,6 +68,16 @@ comes with a migration.
   a margin under a quarter of the time left. `Resources/training_log.py`
   supplies the budget, the epoch of each point and the age of the log.
   Backtest a change to the estimate against recorded runs before trusting it.
+- A reading that follows the sampler changes at once. Do not roll its digits
+  or ease its bar. A numeric text transition redraws the whole window for
+  most of a second, and three such readings refreshed every two seconds cost
+  about fifty times what the same page costs without them. Animation is for
+  what the user does: a page change, a row that opens, a hover. `rolling` in
+  `Motion.swift` is for values that change about once a minute.
+- Use the app's own controls where the system's would bring its blue:
+  `BenchMenu` for a menu, `BenchSegments` for a short choice, `RowButton`
+  for a line that can be clicked. Gold marks the selected place in the
+  sidebar and nothing else. Green, amber and red are for states.
 
 ## Comparing runs
 
@@ -104,20 +117,46 @@ Bench.app/Contents/MacOS/Monitor --check --check-demo --check-compare --check-tr
 Bench.app/Contents/MacOS/Monitor --check --check-demo --check-compare --check-training --four
 Bench.app/Contents/MacOS/Monitor --check --check-demo --check-charts
 Bench.app/Contents/MacOS/Monitor --check --check-demo --check-appearance --check-display
+Bench.app/Contents/MacOS/Monitor --check --check-demo --check-forecast --check-pet
 ```
 
 `--check` starts no polling, sends no notification and leaves the transfer
 queue alone. `--check-demo` swaps in a placeholder host and placeholder
 apps. Without it the images show your own SSH aliases, apps and load, so
-never share those. `--four` renders four runs in the dark appearance.
+never share those. Even with it, Processes and Storage show what is on
+this machine, Experiments lists your own runs unless `--check-forecast` is
+added, and a model opened in the Library shows its real path. Look at an
+image before sharing it, and do not share those pages.
+`--four` renders four runs in the dark appearance.
+`--check-details` opens the first run's details on Overview and one
+model's details in the Library.
 `--check-appearance` captures the Settings sheet, on its Display pane when
-`--check-display` is added.
+`--check-display` is added. `--check-pet` draws every mood of the pet, and a few
+moments of one flame, to `.build/pet-light.png` and `.build/pet-dark.png`.
+It also writes `.build/pet-motion.gif`: eleven seconds of the pet being
+visited by a scripted pointer, touched and carried, beside another going
+through its moods. `.build/pet-play.gif` is the pet being teased: blown on,
+stroked, and poked until it turns its back. Both run the same momentum as
+the desktop does, but a real drag, a real click and a real sweep of the
+pointer still have to be tried on the desktop.
 Fixtures show layout. They do not prove that real logs can be read.
 
 A copy of the app built somewhere else carries the desktop widget too, and
 macOS may register the widget from that copy. Delete `Contents/PlugIns`
-from a throwaway copy and sign it again before you launch it. The widget
-itself can only be checked by eye, in the system's widget gallery.
+from a throwaway copy and sign it again before you launch it.
+
+The system draws the real widget in a process a script cannot capture.
+The app's icon is the pet on its chip, drawn by `Tools/Icon.swift` with the
+pet's own code, so a change to the pet changes the icon at the next build.
+Where it is shown small (the logo inside the app, the icon's own small
+sizes, the site) it is the pet's face from close by instead. The site keeps
+two copies in `docs/assets`. Redraw them with `./build.sh icon`.
+
+`./build.sh widget-preview` draws the widget's own views instead, in both
+sizes and every state, to `.build/widget-preview-light.png` and
+`.build/widget-preview-dark.png`. The backdrop in those images is a
+stand-in for the one the system supplies. How the widget sits on a real
+desktop still has to be checked by eye.
 
 For manual checks of the comparison sheet, compare two cached runs, look at
 Parameters with the filter on and off, select one metric and then four,

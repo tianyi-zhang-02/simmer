@@ -188,20 +188,16 @@ struct TrainingView:View {
         let end = max(1,byTime ? maxTime : Double(maxStep))
         VStack(spacing:12) {
             HStack {
-                Picker("Split",selection:Binding(get:{ validation },set:{ validation = $0; selectedMetrics = [] })) {
-                    Text("Training").tag(false)
-                    Text("Validation").tag(true)
-                }.pickerStyle(.segmented).labelsHidden().frame(width:195)
+                BenchSegments("Split",selection:Binding(get:{ validation },set:{ validation = $0; selectedMetrics = [] }),
+                              options:[(false,"Training"),(true,"Validation")]).frame(width:195)
                 Spacer()
                 if series.contains(where:{ !($0.parameters ?? [:]).isEmpty }) {
                     Button("Parameters") { showParameters.toggle() }.buttonStyle(BenchButton(quiet:true))
                         .popover(isPresented:$showParameters) { ParameterTable(logs:logs,runs:runs) }
                 }
                 if let cursor { Text((byTime ? "Elapsed  " : "Step  ")+tickText(cursor,byTime)).monospacedDigit() }
-                Picker("Align",selection:Binding(get:{ byTime },set:{ byTime = $0; zoom = nil; cursor = nil })) {
-                    Text("Step").tag(false)
-                    Text("Elapsed").tag(true)
-                }.pickerStyle(.segmented).labelsHidden().frame(width:160).disabled(maxTime <= 0 && !byTime)
+                BenchSegments("Align",selection:Binding(get:{ byTime },set:{ byTime = $0; zoom = nil; cursor = nil }),
+                              options:[(false,"Step"),(true,"Elapsed")]).frame(width:160).disabled(maxTime <= 0 && !byTime)
                     .help("Elapsed requires time values in the training log.")
                 Button { revision += 1 } label: { Image(systemName:"arrow.clockwise") }
                     .buttonStyle(BenchButton(icon:true)).disabled(busy).help("Refresh logs")

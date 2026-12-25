@@ -28,6 +28,8 @@ final class ExperimentMonitor {
             let body = run.name + " · " + label + length
             // A confirmed ending replaces any pending notice about the expected one.
             RunForecasts.shared.finished(run.historyKey)
+            RunForecasts.shared.finale = .init(name:run.name,label:label + length,
+                outcome:status == "completed" ? .completed : status == "ended" ? .unknown : .failed,at:Date())
             Events.shared.add(run.remoteHost ?? "",body,warning:status == "ended" || status == "failed",notify:false)
             guard UserDefaults.standard.bool(forKey:"notifications") else { return }
             let message = UNMutableNotificationContent()

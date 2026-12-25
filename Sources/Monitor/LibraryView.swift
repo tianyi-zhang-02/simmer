@@ -114,6 +114,10 @@ struct LibraryView: View {
     @State private var cachedOnly = false
     @State private var needsReview = false
     @State private var folded = Set<String>()
+    @State private var opened: String?
+    @AppStorage("librarySort") private var bySize = false
+    // This file is also built without the rest of the app, so it reads the check's flag itself.
+    private static let checksDetails = CommandLine.arguments.contains("--check-details")
     private func color(_ family: String) -> Color {
         switch family {
         case "Qwen": return palette.accent
@@ -128,6 +132,12 @@ struct LibraryView: View {
         let keys = Set(library.entries.map(\.family))
         let first = ["Qwen","Gemma","Llama","Pythia"]
         return first.filter { keys.contains($0) } + keys.subtracting(first).sorted()
+    }
+    // The list follows the chosen order. The strip above keeps its own, so its colors stay put.
+    private var ordered: [String] {
+        guard bySize else { return families }
+        let totals = Dictionary(grouping:library.entries,by:\.family).mapValues { $0.reduce(0) { $0 + $1.bytes } }
+        return families.sorted { (totals[$0] ?? 0) > (totals[$1] ?? 0) }
     }
     private var parts: [StorageStrip.Part] {
         var data = families.map { name in
@@ -170,20 +180,24 @@ struct LibraryView: View {
             VStack(spacing:8) {
             HStack(spacing: 12) {
                 if disks.count > 1 { Text("DRIVE").frame(width:75) }
-                Text("MODEL").frame(maxWidth: .infinity, alignment: .leading)
+                heading("MODEL",size:false).frame(maxWidth: .infinity, alignment: .leading)
                 Text("SOURCE").frame(width: 106, alignment: .leading)
                 Text("STATE").frame(width: 115, alignment: .leading)
-                Text("SIZE").frame(width: 93, alignment: .trailing)
+                heading("SIZE",size:true).frame(width: 93, alignment: .trailing)
                 Color.clear.frame(width: 28,height: 1)
             }.font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal,12)
             let rows = matching
+            // The check opens the entry that has something to say, so its details are on the picture.
+            let featured = Self.checksDetails ? (rows.first { !$0.missing.isEmpty } ?? rows.first)?.id : nil
             ScrollView {
                 LazyVStack(spacing: 2) {
                     if rows.isEmpty {
                         Text("No matching cached models").foregroundStyle(.secondary).padding(25)
                     }
-                    ForEach(families, id: \.self) { family in
-                        let items = rows.filter { $0.family == family }
+                    ForEach(ordered, id: \.self) { family in
+                        let items = rows.filter { $0.family == family }.sorted {
+                            bySize && $0.bytes != $1.bytes ? $0.bytes > $1.bytes : $0.name.localizedStandardCompare($1.name) == .orderedAscending
+                        }
                         if !items.isEmpty {
                             Button {
                                 withAnimation(reduced ? nil : .easeInOut(duration:0.24)) {
@@ -198,12 +212,12 @@ struct LibraryView: View {
                                     Spacer()
                                     Text(diskSize(items.reduce(0) { $0 + $1.bytes })).monospacedDigit().padding(.trailing,40)
                                 }.padding(.horizontal,12).frame(height: 36).contentShape(Rectangle())
-                                    .background(palette.accent.opacity(0.055), in: RoundedRectangle(cornerRadius: 10,style:.continuous))
+                                    .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 10,style:.continuous))
                             }.buttonStyle(.plain)
                             if !folded.contains(family) {
                                 VStack(spacing:2) {
                                     ForEach(items) { item in
-                                        row(item)
+                                        row(item,shown:opened == item.id || (opened == nil && featured == item.id))
                                         Divider().padding(.leading, 36)
                                     }
                                 }.transition(reduced ? .identity : .reveal)
@@ -215,48 +229,159 @@ struct LibraryView: View {
             }.padding(10).benchSurface()
         }
     }
-    private func row(_ entry: LibraryEntry) -> some View {
-        let loaded = services.contains { $0.state == "Loaded" && $0.models.contains(entry.name) }
+    // A column that can order the list says so, and shows an arrow while it does.
+    private func heading(_ title:String,size:Bool) -> some View {
+        Button { bySize = size } label: {
+            HStack(spacing:3) {
+                if size { Image(systemName:"arrow.down").font(.system(size:8,weight:.bold)).opacity(bySize ? 1 : 0) }
+                Text(title)
+                if !size { Image(systemName:"arrow.up").font(.system(size:8,weight:.bold)).opacity(bySize ? 0 : 1) }
+            }.contentShape(Rectangle())
+        }.buttonStyle(.plain).foregroundStyle(bySize == size ? Color.primary : Color.secondary)
+            .help(size ? "Largest first" : "By name").accessibilityLabel(size ? "Sort by size" : "Sort by name")
+            .accessibilityAddTraits(bySize == size ? .isSelected : [])
+    }
+    // What can be done with an entry. The open row shows these as buttons and the context menu lists them.
+    private func actions(_ entry:LibraryEntry,_ disk:ModelDisk?) -> [LibraryAction] {
+        let local = downloads.machine.isEmpty
+        let named = entry.source == .huggingFace || (entry.source == .ollama && local)
+        var list = [LibraryAction]()
+        if let disk, entry.source != .ollama && entry.hasWeights && entry.missing.isEmpty {
+            list.append(.init(id:"Copy or move…") {
+                downloads.initial = nil
+                downloads.relocating = Origin(entry:entry,disk:disk,host:downloads.machine)
+                downloads.presenting = true
+            })
+        }
+        if named {
+            list.append(.init(id:"Download or update…") {
+                downloads.present(Transfer(source:entry.source, name:entry.name,host:downloads.machine,disk:disk))
+            })
+        }
+        if local {
+            list.append(.init(id:"Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath:entry.path)]) })
+        }
+        list.append(.init(id:"Copy Path") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(entry.path,forType:.string) })
+        if named {
+            list.append(.init(id:"Copy Model ID") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(entry.name,forType:.string) })
+        }
+        return list
+    }
+    private func row(_ entry: LibraryEntry,shown:Bool) -> some View {
+        let service = services.first { $0.state == "Loaded" && $0.models.contains(entry.name) } ?? services.first { $0.models.contains(entry.name) }
         let disk = disks.first { $0.root == entry.drive || $0.root + "/Bench" == entry.drive }
-        return HStack(spacing: 12) {
-            if disks.count > 1 { Text(disk?.name ?? "–").foregroundStyle(.secondary).font(.caption).frame(width:75).lineLimit(1) }
-            Text(entry.name).lineLimit(1).truncationMode(.middle).help(entry.name)
-                .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 25)
-            Text(entry.source.rawValue).foregroundStyle(.secondary).frame(width: 106, alignment: .leading)
-            HStack(spacing: 6) {
-                Circle().fill(!entry.missing.isEmpty ? Color.sand : entry.hasWeights ? .sage : .gray).frame(width: 8, height: 8)
-                Text(loaded ? "Loaded" : entry.status)
-            }.frame(width: 115, alignment: .leading).help(entry.missing.joined(separator: "\n"))
-            Text(diskSize(entry.bytes)).monospacedDigit().frame(width: 93, alignment: .trailing)
-                .help("Exclusive allocation · shared references " + diskSize(entry.shared))
-            Menu {
-                if let disk, entry.source != .ollama && entry.hasWeights && entry.missing.isEmpty {
-                    Button("Copy or move…") {
-                        downloads.initial = nil
-                        downloads.relocating = Origin(entry:entry,disk:disk,host:downloads.machine)
-                        downloads.presenting = true
+        let repairs = entry.source == .huggingFace && downloads.machine.isEmpty
+        return LibraryRow(entry:entry,disk:disk,drives:disks.count > 1,service:service,shown:shown,actions:actions(entry,disk),
+                          repair:repairs ? { revision,file in
+                              downloads.present(Transfer(source:entry.source, name:entry.name, file:file,revision:revision,disk:disk))
+                          } : nil,
+                          toggle:{
+                              // Closing leaves a value behind, so the check's opened entry does not open again.
+                              withAnimation(reduced ? nil : .easeInOut(duration:0.2)) { opened = shown ? "" : entry.id }
+                          })
+    }
+}
+
+private struct LibraryAction: Identifiable {
+    let id: String
+    let run: () -> Void
+}
+
+// One model: its line, and under it, when asked for, where it is kept, what is wrong with it and
+// what can be done about it. Nothing is hidden in a menu; the context menu repeats the same actions.
+private struct LibraryRow: View {
+    let entry: LibraryEntry
+    let disk: ModelDisk?
+    let drives: Bool
+    let service: ModelService?
+    let shown: Bool
+    let actions: [LibraryAction]
+    let repair: ((_ revision:String,_ file:String) -> Void)?
+    let toggle: () -> Void
+    @State private var hovered = false
+
+    private var loaded: Bool { service?.state == "Loaded" }
+    private var facts: [(String,String)] {
+        var list = [("Location",entry.path)]
+        if let disk { list.append(("Drive",disk.name + " · " + diskSize(disk.free) + " free")) }
+        list.append(("On disk",diskSize(entry.bytes) + (entry.shared > 0 ? " of its own, " + diskSize(entry.shared) + " shared with other models" : "")))
+        if let service {
+            list.append(("Server",(loaded ? "Loaded by " : "Offered by ") + service.kind + " on port \(service.port)" + (loaded ? "" : ", not loaded")))
+        }
+        if !entry.hasWeights && entry.missing.isEmpty { list.append(("Weights","None here. Only the metadata is cached.")) }
+        return list
+    }
+    // A missing file is recorded as its revision and its path inside the model.
+    private func parts(_ path:String) -> (revision:String,file:String)? {
+        let fields = path.split(separator:"/",maxSplits:1)
+        return fields.count == 2 ? (String(fields[0]),String(fields[1])) : nil
+    }
+
+    var body: some View {
+        VStack(alignment:.leading,spacing:0) {
+            Button(action:toggle) {
+                HStack(spacing: 12) {
+                    if drives { Text(disk?.name ?? "–").foregroundStyle(.secondary).font(.caption).frame(width:75).lineLimit(1) }
+                    Text(entry.name).lineLimit(1).truncationMode(.middle).help(entry.name)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 25)
+                    Text(entry.source.rawValue).foregroundStyle(.secondary).frame(width: 106, alignment: .leading)
+                    HStack(spacing: 6) {
+                        Circle().fill(!entry.missing.isEmpty ? Color.sand : entry.hasWeights ? .sage : .gray).frame(width: 8, height: 8)
+                        Text(loaded ? "Loaded" : entry.status)
+                    }.frame(width: 115, alignment: .leading)
+                    Text(diskSize(entry.bytes)).monospacedDigit().frame(width: 93, alignment: .trailing)
+                    Image(systemName:"chevron.down").rotationEffect(.degrees(shown ? 180 : 0)).font(.caption)
+                        .foregroundStyle(hovered || shown ? .secondary : .tertiary).frame(width:28)
+                }.frame(height: 34).contentShape(Rectangle())
+            }.buttonStyle(RowButton(reach:8)).padding(.horizontal,12)
+                .help(shown ? "Hide the details" : "Show where it is kept and what can be done with it")
+                .accessibilityValue(shown ? "Details shown" : "Details hidden")
+            if shown {
+                VStack(alignment:.leading,spacing:11) {
+                    LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:18,alignment:.topLeading),count:facts.count > 3 ? 2 : facts.count),
+                              alignment:.leading,spacing:9) {
+                        ForEach(facts,id:\.0) { fact in
+                            VStack(alignment:.leading,spacing:2) {
+                                Text(fact.0).font(.caption).foregroundStyle(.secondary)
+                                Text(fact.1).font(.callout).monospacedDigit().lineLimit(2).truncationMode(.middle)
+                                    .fixedSize(horizontal:false,vertical:true).textSelection(.enabled).help(fact.1)
+                            }.frame(maxWidth:.infinity,alignment:.leading)
+                        }
                     }
-                }
-                Button("Copy Path") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(entry.path,forType:.string) }
-                if downloads.machine.isEmpty {
-                Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath:entry.path)]) }
-                }
-                if entry.source == .huggingFace || (entry.source == .ollama && downloads.machine.isEmpty) {
-                Button("Copy Model ID") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(entry.name,forType:.string) }
-                Button("Download or update…") { downloads.present(Transfer(source:entry.source, name:entry.name,host:downloads.machine,disk:disk)) }
-                }
-                if entry.source == .huggingFace && downloads.machine.isEmpty {
-                    ForEach(entry.missing, id: \.self) { path in
-                        let fields = path.split(separator: "/",maxSplits:1)
-                        if fields.count == 2 {
-                            Button("Repair " + String(fields[1]) + "…") {
-                                downloads.present(Transfer(source:entry.source, name:entry.name, file:String(fields[1]),revision:String(fields[0]),disk:disk))
+                    if !entry.missing.isEmpty {
+                        VStack(alignment:.leading,spacing:3) {
+                            Text(entry.missing.count == 1 ? "1 file is missing" : "\(entry.missing.count) files are missing")
+                                .font(.caption).foregroundStyle(.secondary)
+                            ForEach(entry.missing.prefix(4),id:\.self) { path in
+                                HStack(spacing:8) {
+                                    Image(systemName:"exclamationmark.triangle.fill").font(.caption).foregroundStyle(Color.sand)
+                                    Text(parts(path)?.file ?? path).font(.callout).lineLimit(1).truncationMode(.middle).help(path)
+                                    Spacer(minLength:8)
+                                    if let repair, let found = parts(path) {
+                                        Button("Repair…") { repair(found.revision,found.file) }.buttonStyle(BenchButton())
+                                            .accessibilityLabel("Repair " + found.file)
+                                    }
+                                }.frame(minHeight:32)
+                            }
+                            if entry.missing.count > 4 {
+                                Text("and \(entry.missing.count - 4) more, all in the context menu").font(.caption).foregroundStyle(.secondary)
                             }
                         }
                     }
+                    HStack(spacing:8) {
+                        ForEach(actions) { action in Button(action.id,action:action.run).buttonStyle(BenchButton()) }
+                    }
+                }.padding(.leading,37).padding(.trailing,40).padding(.top,5).padding(.bottom,12).transition(.opacity)
+            }
+        }.onHover { hovered = $0 }
+            .contextMenu {
+                ForEach(actions) { action in Button(action.id,action:action.run) }
+                if let repair {
+                    ForEach(entry.missing,id:\.self) { path in
+                        if let found = parts(path) { Button("Repair " + found.file + "…") { repair(found.revision,found.file) } }
+                    }
                 }
-            } label: { Image(systemName:"ellipsis") }.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width:28)
-        }.padding(.horizontal,12).frame(height: 34)
+            }
     }
 }
 
@@ -402,6 +527,24 @@ struct TransfersView: View {
         let pending = jobs.filter(\.reorderable)
         let rest = jobs.filter { !$0.reorderable }
         VStack(alignment:.leading,spacing:10) {
+            if downloads.jobs.isEmpty {
+                // With nothing queued there is nothing to count or to pause. The tab is one line then:
+                // what will show up here, and the limits, which can be set before a transfer exists.
+                HStack(spacing:12) {
+                    Image(systemName:"arrow.down.to.line").font(.title3).foregroundStyle(.secondary).frame(width:26)
+                    VStack(alignment:.leading,spacing:2) {
+                        Text("No transfers").font(.headline)
+                        Text("Downloads, copies and moves between machines show up here with their speed and time left.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength:12)
+                    Button { options = true } label: { Label("Limits",systemImage:"slider.horizontal.3") }
+                        .buttonStyle(BenchButton(quiet:true)).popover(isPresented:$options) { QueueOptions(downloads:downloads) }
+                    Button("Download…") { downloads.present() }.buttonStyle(BenchButton())
+                }.padding(15).frame(maxWidth:.infinity,alignment:.leading).benchSurface()
+                if !downloads.saveError.isEmpty { Text(downloads.saveError).foregroundStyle(.orange) }
+                Spacer(minLength:0)
+            } else {
             summary
             controls
             if !pending.isEmpty {
@@ -413,11 +556,10 @@ struct TransfersView: View {
             }
             if !downloads.saveError.isEmpty { Text(downloads.saveError).foregroundStyle(.orange) }
             if jobs.isEmpty {
-                VStack(spacing:10) {
-                    Image(systemName:"arrow.down.to.line").font(.largeTitle)
-                    Text("No transfers").font(.headline)
-                    Button("Download…") { downloads.present() }.buttonStyle(BenchButton())
-                }.frame(maxWidth:.infinity,maxHeight:.infinity).benchSurface()
+                // Other machines have transfers and this one has none.
+                Text("No transfers on " + (downloads.machine.isEmpty ? "this Mac" : downloads.machine) + ". Show all machines to see the rest.")
+                    .foregroundStyle(.secondary).padding(15).frame(maxWidth:.infinity,alignment:.leading).benchSurface()
+                Spacer(minLength:0)
             } else {
                 List {
                     ForEach(pending) { job in row(job) }
@@ -428,6 +570,7 @@ struct TransfersView: View {
                 }.listStyle(.plain).scrollContentBackground(.hidden)
                 .animation(motion,value:expanded)
 
+            }
             }
         }
     }

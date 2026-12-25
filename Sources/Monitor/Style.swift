@@ -203,16 +203,112 @@ struct TaskBadge: View {
     }
 }
 
+// The app's own look. By day it is a warm stage of paper and ink, the colors of a hearth. By night
+// it is plain: near-black with no color of its own, sheets a shade lighter with a hairline round
+// them, and nothing outlined in ink or lifted on a shadow. Gold is kept for the one thing that is
+// selected. Cool colors are kept for readings, so what is data never passes for decoration.
+struct Hearth {
+    let paper: Color    // behind everything
+    let sheet: Color    // a card
+    let side: Color     // the sidebar
+    let hair: Color     // the quiet edge of a sheet
+    let line: Color     // the inked edge of what is meant to stand out
+    let gold: Color     // what is selected
+    let flat: Bool      // no inked edges and no hard shadows: the dark appearance
+    // Ink that stays dark in both appearances, for text on gold.
+    static let coal = BenchPalette.raw("2A1C16")
+    init(_ scheme:ColorScheme) {
+        let dark = scheme == .dark
+        flat = dark
+        paper = BenchPalette.raw(dark ? "161615" : "F8F1E6")
+        sheet = BenchPalette.raw(dark ? "1F1F1D" : "FFFCF6")
+        side = BenchPalette.raw(dark ? "111110" : "EFE3D1")
+        hair = dark ? Color.white.opacity(0.07) : Self.coal.opacity(0.15)
+        line = dark ? Color.white.opacity(0.07) : Self.coal.opacity(0.92)
+        gold = BenchPalette.raw(dark ? "F0B54A" : "FFC234")
+    }
+}
+
+// The paper behind a window or a sheet.
+struct Paper: View {
+    @Environment(\.colorScheme) private var scheme
+    var body: some View { Hearth(scheme).paper }
+}
+
+// A sheet of the interface. Most are quiet: flat, with a thin edge, so tables and charts on them
+// stay the thing to read. The few that head a page are bold: an inked edge and a hard shadow
+// under it, the way a cel sits on its background.
 private struct BenchSurface: ViewModifier {
+    var bold = false
     @Environment(\.colorScheme) private var scheme
     func body(content: Content) -> some View {
+        let look = Hearth(scheme)
         let shape = RoundedRectangle(cornerRadius:16,style:.continuous)
-        content.background(scheme == .dark ? Color(white:0.155) : .white)
+        let inked = bold && !look.flat
+        content.background(look.sheet)
             .clipShape(shape)
-            .overlay(shape.strokeBorder(Color.primary.opacity(0.08)).allowsHitTesting(false))
-            .shadow(color:.black.opacity(0.04),radius:4,y:2)
+            .overlay(shape.strokeBorder(inked ? look.line : look.hair,lineWidth:inked ? 1.5 : 1).allowsHitTesting(false))
+            .background(shape.fill(look.line).offset(y:3).opacity(inked ? 1 : 0))
+    }
+}
+
+// A row that can be clicked says so under the pointer: it lights up a little, and a little more
+// while it is pressed. The light reaches past the row's own edges, so what is in it stays in line
+// with what is above and below.
+struct RowButton: ButtonStyle {
+    var reach = 7.0
+    func makeBody(configuration: Configuration) -> some View { Face(config:configuration,reach:reach) }
+    private struct Face: View {
+        let config: ButtonStyleConfiguration
+        let reach: Double
+        @State private var hover = false
+        @Environment(\.isEnabled) private var enabled
+        @Environment(\.accessibilityReduceMotion) private var reduced
+        var body: some View {
+            config.label
+                .background(RoundedRectangle(cornerRadius:8,style:.continuous)
+                    .fill(Color.primary.opacity(!enabled ? 0 : config.isPressed ? 0.1 : hover ? 0.055 : 0)).padding(.horizontal,-reach))
+                .onHover { hover = $0 }
+                .animation(reduced ? nil : .easeOut(duration:0.12),value:hover)
+        }
+    }
+}
+// A short choice in the app's own look, where the system's control would bring its own blue. The
+// chosen one sits on a pill that slides to the next.
+struct BenchSegments<Value: Hashable>: View {
+    let title: String
+    @Binding var selection: Value
+    let options: [(Value,String)]
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Namespace private var marker
+    init(_ title:String,selection:Binding<Value>,options:[(Value,String)]) {
+        self.title = title
+        _selection = selection
+        self.options = options
+    }
+    var body: some View {
+        HStack(spacing:2) {
+            ForEach(options.indices,id:\.self) { index in
+                let on = options[index].0 == selection
+                Button { selection = options[index].0 } label: {
+                    Text(options[index].1).font(.system(size:12,weight:.medium)).lineLimit(1)
+                        .foregroundStyle(on ? Color.primary : Color.secondary)
+                        .padding(.horizontal,8).frame(maxWidth:.infinity).frame(height:25)
+                        .background {
+                            if on {
+                                RoundedRectangle(cornerRadius:7,style:.continuous).fill(Color.primary.opacity(0.11))
+                                    .matchedGeometryEffect(id:"choice",in:marker)
+                            }
+                        }.contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }.padding(2).background(Color.primary.opacity(0.045),in:RoundedRectangle(cornerRadius:9,style:.continuous))
+            .opacity(enabled ? 1 : 0.45)
+            .animation(reduced ? nil : .easeOut(duration:0.16),value:selection)
+            .accessibilityElement(children:.contain).accessibilityLabel(title)
     }
 }
 extension View {
-    func benchSurface() -> some View { modifier(BenchSurface()) }
+    func benchSurface(bold:Bool = false) -> some View { modifier(BenchSurface(bold:bold)) }
 }

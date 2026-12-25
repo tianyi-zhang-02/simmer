@@ -134,7 +134,7 @@ struct DeviceHistory: View {
     @State private var loadedKey = ""
     @State private var minutes = 60
     private var historyKey:String { "\(remote.historyHost)/\(minutes)/\(recorder.days)" }
-    @State private var metric = 0
+    @Binding var metric: Int
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Namespace private var marker
     private let names = ["Memory","CPU","GPU","VRAM"]

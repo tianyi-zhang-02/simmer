@@ -39,6 +39,8 @@ struct Card: View {
     let invalid:Bool
     var issue:Issue?
     var runs:[(name:String,text:String,tone:RunTone)] = []
+    // Set when the card was opened from the pet: shrinks it back.
+    var collapse:(() -> Void)?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var systemReduced
     @Namespace private var picker
@@ -73,11 +75,19 @@ struct Card: View {
         let shape = RoundedRectangle(cornerRadius:25,style:.continuous)
         VStack(spacing:0) {
             HStack(spacing:7) {
-                Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:25,height:25)
+                Image(nsImage:Brand.face).resizable().interpolation(.high).frame(width:25,height:25)
                 Text(away && remote.hasWSL ? remote.selected : config.title).font(.system(size:16,weight:.semibold)).minimumScaleFactor(0.7)
                 Spacer(minLength:0)
                 Circle().fill(status.1).frame(width:6,height:6)
                 Text(status.0).font(.system(size:11,weight:.medium)).foregroundStyle(.secondary).fixedSize()
+                if let collapse {
+                    Button(action:collapse) {
+                        Image(systemName:"arrow.down.right.and.arrow.up.left").font(.system(size:10,weight:.semibold))
+                            .foregroundStyle(.secondary).frame(width:22,height:22)
+                            .background(Color.primary.opacity(0.07),in:Circle())
+                            .background(WidgetTarget(action:collapse)).contentShape(Circle())
+                    }.buttonStyle(.plain).help("Back to the pet").accessibilityLabel("Back to the pet")
+                }
             }.frame(height:25)
             HStack(spacing:2) {
                 tab("This Mac","laptopcomputer",!away) { remote.showWidget("") }
@@ -197,9 +207,8 @@ struct Card: View {
             Circle().inset(by:3.25).trim(from:0,to:progress)
                 .stroke(tint,style:StrokeStyle(lineWidth:6.5,lineCap:.round))
                 .rotationEffect(.degrees(-90))
-                .animation(reduced ? nil : .easeOut(duration:0.32),value:progress)
             VStack(spacing:2) {
-                Text(display).rolling(display).font(.system(size:28,weight:.semibold)).monospacedDigit()
+                Text(display).font(.system(size:28,weight:.semibold)).monospacedDigit()
                 Text(label).font(.system(size:12,weight:.medium)).foregroundStyle(.secondary)
             }
         }.frame(width:108,height:108)
@@ -231,7 +240,7 @@ struct Card: View {
                     row(name.hasSuffix(".app") ? String(name.dropLast(4)) : name,Int64(app.bytes)) {
                         Image(nsImage:NSWorkspace.shared.icon(forFile:app.id)).resizable()
                     }
-                }.animation(reduced ? nil : .easeInOut(duration:0.3),value:top.map(\.id))
+                }
             }
         }.frame(maxWidth:.infinity,alignment:.leading)
     }

@@ -9,6 +9,15 @@ import WidgetCore
 @MainActor final class RunForecasts: ObservableObject {
     static let shared = RunForecasts()
     @Published private(set) var estimates = [String:Forecast]()
+    // The latest confirmed ending, kept until the owner acknowledges it on the pet.
+    struct Finale: Equatable {
+        enum Outcome { case completed, unknown, failed }
+        let name:String
+        let label:String
+        let outcome:Outcome
+        let at:Date
+    }
+    @Published var finale:Finale?
 
     private struct Source {
         var stamp:Date?          // modification date of the cached log, to skip decoding it again

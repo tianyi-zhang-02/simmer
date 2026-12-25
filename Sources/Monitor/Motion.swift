@@ -2,6 +2,8 @@ import SwiftUI
 import AppKit
 
 let checkReducedMotion = CommandLine.arguments.contains("--check-reduced")
+// Opens the first run's details on Overview, so a check can capture them.
+let checkDetails = CommandLine.arguments.contains("--check-details")
 
 extension Animation {
     static var benchNavigation: Animation { .spring(response:0.29,dampingFraction:0.91) }
@@ -37,6 +39,8 @@ private struct Entrance<Key: Equatable>: ViewModifier {
     }
 }
 
+// For a value that changes now and then, such as the pet's caption. Rolling the digits redraws the
+// whole window for most of a second, so a reading that changes at every sample must not use it.
 private struct RollingValue: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var systemReduced
     private var reduced: Bool { systemReduced || checkReducedMotion }

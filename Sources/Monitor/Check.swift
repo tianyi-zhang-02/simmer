@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import WidgetCore
 
 func chartFixture() -> [RunPoint] {
@@ -117,6 +118,21 @@ extension Delegate {
         }
         for name in ["cancel","fail","ok","ok"] { queue.enqueue(Transfer(source: .ollama, name: name)) }
         queue.cancel(queue.jobs[0].id)
+        if CommandLine.arguments.contains("--check-pet") {
+            // Every mood of the pet on one sheet, in both appearances.
+            for dark in [false,true] {
+                let renderer = ImageRenderer(content:PetView.sheet(dark:dark))
+                renderer.scale = 2
+                guard let image = renderer.nsImage, let tiff = image.tiffRepresentation, let bitmap = NSBitmapImageRep(data:tiff),
+                      let png = bitmap.representation(using:.png,properties:[:]) else { exit(9) }
+                try! png.write(to:URL(fileURLWithPath:dark ? ".build/pet-dark.png" : ".build/pet-light.png"))
+            }
+            // Stills cannot show how it moves, so ten seconds of it are written out as well.
+            guard PetSheet.reel(to:URL(fileURLWithPath:".build/pet-motion.gif"),dark:true,colors:PetView.paper(dark:true)) else { exit(9) }
+            // And as long again of it being teased: blown on, stroked, and poked until it turns its back.
+            guard PetSheet.reel(to:URL(fileURLWithPath:".build/pet-play.gif"),dark:true,colors:PetView.paper(dark:true),teased:true) else { exit(9) }
+            print("Pet moods rendered")
+        }
         let first = Point(sampler.sample(config, detailed: true))
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
             precondition(restoring.jobs[0].state == "Finished" && attempts == 2)
@@ -321,12 +337,15 @@ extension Delegate {
             reload()
             show(snapshot)
         }
-        save(#"{"sections":["summary","rings"],"scale":1.5,"rings":["gpu"]}"#)
+        save(#"{"widgetStyle":"card","sections":["summary","rings"],"scale":1.5,"rings":["gpu"]}"#)
         precondition(!invalid && window.frame.width == 465 && window.frame.height < 410)
         save("{")
         precondition(invalid && config.rings == [.gpu])
         save("{}")
-        precondition(!invalid && config == Config() && window.frame.width == 310)
+        precondition(!invalid && config == Config() && window.frame.width == 176)
+        save(#"{"widgetStyle":"card"}"#)
+        precondition(!invalid && window.frame.width == 310)
+        save("{}")
         print("Reload, scaling and recovery passed")
     }
 

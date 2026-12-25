@@ -6,6 +6,8 @@ public enum Section: String, Codable { case rings, summary, apps }
 public enum OverviewBlock: String, Codable, CaseIterable { case runs, machines, history, activity }
 // Parts of a running experiment's line. Warnings are not optional and always show.
 public enum RunField: String, Codable, CaseIterable { case progress, left, finish, margin, updated }
+// How the floating widget presents itself: a small character, or the card of gauges.
+public enum WidgetStyle: String, Codable, CaseIterable { case pet, card }
 public enum Metric: String, Codable {
     case cpu, memory, gpu, swap
     public var label: String {
@@ -33,6 +35,7 @@ public struct Config: Codable, Equatable {
     public var ringColors = ["00A8FF", "2BDDB2"]
     public var overview: [OverviewBlock] = [.runs, .machines, .history, .activity]
     public var runLine: [RunField] = [.progress, .left, .finish]
+    public var widgetStyle = WidgetStyle.pet
     // Run lines on the desktop card. Zero hides them.
     public var widgetRuns = 1
     // Time left for the run closest to finishing, beside the menu bar icon.
@@ -70,13 +73,15 @@ public struct Config: Codable, Equatable {
         _ = try parse(result)
         return result
     }
-    public static func updatingDisplay(_ data: Data, overview: [OverviewBlock], runLine: [RunField], widgetRuns: Int, menuBarRun: Bool) throws -> Data {
+    public static func updatingDisplay(_ data: Data, overview: [OverviewBlock], runLine: [RunField], widgetRuns: Int, menuBarRun: Bool,
+                                       widgetStyle: WidgetStyle) throws -> Data {
         _ = try parse(data)
         guard var fields = try JSONSerialization.jsonObject(with: data) as? [String:Any] else { throw Invalid.keys }
         fields["overview"] = overview.map(\.rawValue)
         fields["runLine"] = runLine.map(\.rawValue)
         fields["widgetRuns"] = widgetRuns
         fields["menuBarRun"] = menuBarRun
+        fields["widgetStyle"] = widgetStyle.rawValue
         let result = try JSONSerialization.data(withJSONObject:fields,options:[.prettyPrinted,.sortedKeys,.withoutEscapingSlashes])
         _ = try parse(result)
         return result

@@ -5,6 +5,8 @@ import WidgetCore
 final class Panel: NSPanel {
     var onClick: (() -> Void)?
     var onMenu: ((NSEvent) -> Void)?
+    // Told of every click: which one of a run it is, when it goes down and again when it is let go.
+    var onCount: ((Int, Bool) -> Void)?
     func activate(at point:NSPoint) {
         if let root = contentView, WidgetTarget.activate(in:root,at:point) { return }
         onClick?()
@@ -12,9 +14,14 @@ final class Panel: NSPanel {
     override func sendEvent(_ event: NSEvent) {
         if event.type == .rightMouseDown { onMenu?(event); return }
         guard event.type == .leftMouseDown else { super.sendEvent(event); return }
+        onCount?(event.clickCount, false)
         let start = event.locationInWindow
         while let next = nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
-            if next.type == .leftMouseUp { activate(at:start); return }
+            if next.type == .leftMouseUp {
+                activate(at:start)
+                onCount?(event.clickCount, true)
+                return
+            }
             if hypot(start.x - next.locationInWindow.x, start.y - next.locationInWindow.y) > 3 {
                 performDrag(with: next)
                 return
@@ -48,6 +55,8 @@ final class Panel: NSPanel {
     var stored = [Point]()
     var loadedHours: Int?
     var lastSize = CGSize.zero
+    var morphing = false
+    var opening: DispatchWorkItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let url = Bundle.main.url(forResource: "BenchFlat", withExtension: "icns"), let image = NSImage(contentsOf: url) {
@@ -69,6 +78,21 @@ final class Panel: NSPanel {
             self.openDashboard()
         }
         window.onMenu = { [weak self] event in self?.machineMenu(event) }
+        // Two clicks open the pet into the card. It waits a moment first: a third click on their
+        // heels is somebody poking the pet, and then it stays a pet.
+        window.onCount = { [weak self] count, released in
+            guard let self else { return }
+            if count > 2 { self.opening?.cancel(); self.opening = nil }
+            guard released, count == 2, self.config.widgetStyle == .pet, !self.model.petOpen else { return }
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, self.config.widgetStyle == .pet, !self.model.petOpen else { return }
+                self.opening = nil
+                self.setPet(open:true)
+            }
+            self.opening?.cancel()
+            self.opening = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.28, execute: work)
+        }
         window.isOpaque = false
         window.backgroundColor = .clear
         window.hasShadow = true
@@ -184,9 +208,29 @@ final class Panel: NSPanel {
         }
     }
 
+    // The pet grows into the card and back. The frame change is animated so the eye can follow it.
+    func setPet(open:Bool) {
+        model.petOpen = open
+        morphing = true
+        show(model.sample)
+        morphing = false
+    }
+
     func show(_ snapshot: Snapshot) {
+        // The scripted widget check with a live host presses the card's tabs, so it keeps the card.
+        let scripted = CommandLine.arguments.contains("--check") && CommandLine.arguments.contains("--connect")
+        let asPet = config.widgetStyle == .pet && !model.petOpen && !scripted
         let card = Card(remote:remote,config:config,sample:snapshot,invalid:invalid,issue:model.issues.first,
-                        runs:RunForecasts.shared.cardLines(remote,limit:config.widgetRuns))
+                        runs:RunForecasts.shared.cardLines(remote,limit:config.widgetRuns),
+                        collapse:config.widgetStyle == .pet && !scripted ? { [weak self] in self?.setPet(open:false) } : nil)
+        let rows = RunForecasts.shared.rows(remote)
+        // The flame flickers with the GPU of the machine the nearest run is on.
+        let load:Double? = rows.first?.run.remoteHost != nil
+            ? (remote.live ? remote.displayed?.gpus.first?.utilization.map { Double($0)/100 } : nil) : snapshot.values[.gpu]
+        let pet = PetView(rows:rows,finale:RunForecasts.shared.finale,last:RunForecasts.shared.latest(remote),activity:load,
+                          colors:config.palette,fields:config.runLine,frame:{ [weak self] in self?.window.frame ?? .zero },
+                          dismiss:{ RunForecasts.shared.finale = nil })
+        let content = asPet ? AnyView(pet) : AnyView(card)
         // The nearest finish sits beside the menu bar icon, so it is readable with every window closed.
         let nearest = config.menuBarRun ? RunForecasts.shared.menuTitle(remote) : nil
         item.length = nearest == nil ? NSStatusItem.squareLength : NSStatusItem.variableLength
@@ -194,14 +238,14 @@ final class Panel: NSPanel {
         item.button?.title = nearest.map { " " + $0.title } ?? ""
         item.button?.toolTip = invalid ? "Invalid widget.json — using last valid settings" : nearest?.tip ?? file.path
         WidgetBridge.shared.update(remote,palette:config.palette)
-        let view = host ?? NSHostingView(rootView: AnyView(card))
+        let view = host ?? NSHostingView(rootView: content)
         window.appearance = config.theme == .system ? nil : NSAppearance(named: config.theme == .dark ? .darkAqua : .aqua)
         if dashboard?.appearance != window.appearance { dashboard?.appearance = window.appearance }
         if (CommandLine.arguments.contains("--connect") || CommandLine.arguments.contains("--models")) && dashboard == nil && !CommandLine.arguments.contains("--check") {
             DispatchQueue.main.async { [weak self] in self?.openDashboard() }
         }
         view.sizingOptions = [.intrinsicContentSize]
-        view.rootView = AnyView(card)
+        view.rootView = content
         let natural = view.intrinsicContentSize
         let screen = (window.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
         let factor = min(config.scale, screen.height / max(1, natural.height), screen.width / max(1, natural.width))
@@ -217,7 +261,7 @@ final class Panel: NSPanel {
             let rect = NSRect(x: max(screen.minX, min(x, screen.maxX - size.width)),
                               y: max(screen.minY, min(y, screen.maxY - size.height)),
                               width: size.width, height: size.height)
-            window.setFrame(rect, display: true)
+            window.setFrame(rect, display: true, animate: morphing && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
             if lastSize == .zero, let saved = UserDefaults.standard.string(forKey: "position"),
                !CommandLine.arguments.contains("--check") {
                 let point = NSPointFromString(saved)

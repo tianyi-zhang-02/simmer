@@ -13,6 +13,7 @@
   "appCount": 3,
   "overview": ["runs", "machines", "history", "activity"],
   "runLine": ["progress", "left", "finish"],
+  "widgetStyle": "pet",
   "widgetRuns": 1,
   "menuBarRun": true
 }

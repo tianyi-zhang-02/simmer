@@ -20,7 +20,11 @@ final class MonitorModel: ObservableObject {
     @Published var appearance = Config()
     @Published var settingsOpen = false
     @Published var historyRun:Experiment?
+    // Which reading Overview's chart shows. The machine tiles can change it.
+    @Published var historyMetric = 0
     @Published var comparing = false
+    // The pet opened into the full card.
+    @Published var petOpen = false
     var saveAppearance: (Config, Config) throws -> Void = { _,_ in throw ResourceError("Settings are unavailable in preview mode.") }
     var edit: () -> Void = {}
 }
@@ -32,15 +36,52 @@ private func memory(_ bytes: UInt64?) -> String {
     bytes.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .decimal) } ?? "—"
 }
 
+// The range a history is read over, as a row of small pills.
+struct RangePills: View {
+    @Binding var minutes: Int
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Namespace private var marker
+    private let ranges = [15, 60, 1440, 10080]
+    private let captions = ["15m", "1h", "24h", "7d"]
+    private let spoken = ["15 minutes", "1 hour", "24 hours", "7 days"]
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(ranges.indices, id: \.self) { i in
+                Button { minutes = ranges[i] } label: {
+                    Text(captions[i]).font(.system(size: 12, weight: .medium)).frame(width: 39, height: 25)
+                        .background {
+                            if minutes == ranges[i] {
+                                RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.1)).matchedGeometryEffect(id: "period", in: marker)
+                            }
+                        }.contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel(spoken[i]).accessibilityAddTraits(minutes == ranges[i] ? .isSelected : [])
+            }
+        }.animation(reduced || checkReducedMotion ? nil : .benchNavigation, value: minutes)
+    }
+}
+
 private struct Trend: View {
     let points: [Point]
     let app: String?
     var presentation = 0
-    @State private var minutes = 60
-    @State private var metric = 0
+    // The machine's page picks the reading with its tiles and sets the range in its own heading.
+    // Anywhere else the chart carries both switches itself.
+    var chosen: Binding<Int>? = nil
+    var range: Binding<Int>? = nil
+    @State private var ownMinutes = 60
+    @State private var ownMetric = 0
     @State private var hover: Date?
     @Environment(\.benchPalette) private var palette
-    private var color: Color { [palette.local, palette.remote, palette.accent, .orange][metric] }
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Namespace private var marker
+    private var minutes: Int { range?.wrappedValue ?? ownMinutes }
+    // GPU and swap belong to the machine. For one application the chart falls back to its CPU.
+    private var metric: Int {
+        let picked = chosen?.wrappedValue ?? ownMetric
+        return app != nil && picked > 1 ? 0 : picked
+    }
+    static func color(_ metric: Int, _ palette: BenchPalette) -> Color { [palette.local, palette.remote, palette.accent, .orange][metric] }
+    private var color: Color { Self.color(metric, palette) }
     private var gb: Bool { metric == 3 || (metric == 1 && app != nil) }
 
     private func value(_ point: Point) -> Double? {
@@ -67,22 +108,22 @@ private struct Trend: View {
         let peak = rows.compactMap(value).max() ?? 0
         let selected = hover.flatMap { date in rows.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) } } ?? rows.last
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Picker("Metric", selection: $metric) {
-                    Text("CPU").tag(0)
-                    Text("Memory").tag(1)
-                    if app == nil {
-                        Text("GPU").tag(2)
-                        Text("Swap").tag(3)
+            if chosen == nil || range == nil {
+                HStack(spacing: 17) {
+                    if chosen == nil {
+                        ForEach(app == nil ? [0, 1, 2, 3] : [0, 1], id: \.self) { i in
+                            Button { ownMetric = i } label: {
+                                Text(["CPU", "Memory", "GPU", "Swap"][i]).font(.system(size: 13, weight: .semibold)).frame(height: 30)
+                                    .foregroundStyle(metric == i ? Color.primary : Color.secondary)
+                                    .overlay(alignment: .bottom) {
+                                        if metric == i { Capsule().frame(height: 2).matchedGeometryEffect(id: "metric", in: marker) }
+                                    }
+                            }.buttonStyle(.plain).accessibilityAddTraits(metric == i ? .isSelected : [])
+                        }
                     }
-                }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: app == nil ? 310 : 180)
-                Spacer()
-                Picker("Range", selection: $minutes) {
-                    Text("15 min").tag(15)
-                    Text("1 hour").tag(60)
-                    Text("24 hours").tag(1440)
-                    Text("7 days").tag(10080)
-                }.labelsHidden().frame(width: 114)
+                    Spacer()
+                    if range == nil { RangePills(minutes: $ownMinutes) }
+                }.animation(reduced || checkReducedMotion ? nil : .benchNavigation, value: metric)
             }
             if let selected, let current = value(selected) {
                 HStack {
@@ -145,6 +186,17 @@ private struct Row: Identifiable {
     let pid: Int32?
 }
 
+// A table that sits on the app's own surface without the system's white and its striped rows.
+private struct PlainTable: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 14, *) {
+            content.scrollContentBackground(.hidden).alternatingRowBackgrounds(.disabled)
+        } else {
+            content.scrollContentBackground(.hidden)
+        }
+    }
+}
+
 struct UsageCell: View {
     let text:String
     let share:Double
@@ -165,6 +217,8 @@ struct UsageCell: View {
 struct Dashboard: View {
     @ObservedObject var model: MonitorModel
     @State private var historyApp = ""
+    @State private var machineMetric = 0
+    @State private var machineMinutes = 60
     @State private var query = ""
     @State private var order = 0
     @State private var selection: String?
@@ -222,10 +276,11 @@ struct Dashboard: View {
                 model.resourceTab = sub
                 model.page = page
             }
-            Divider()
+            // The edge is see-through by night, so it is laid on the paper and not on the bare window.
+            Rectangle().fill(Hearth(scheme).line).background(Hearth(scheme).paper).frame(width:Hearth(scheme).flat ? 1 : 1.5)
             VStack(spacing: 14) {
                 HStack(spacing: 15) {
-                    Text(title).font(.system(size: 25, weight: .semibold))
+                    Text(title).font(.system(size: 26, weight: .bold, design: .serif))
                     Spacer()
                     if model.page == 0 || model.page == 5 {
                         if remote.hasWSL { ScopeSwitch(remote:remote) }
@@ -276,10 +331,7 @@ struct Dashboard: View {
                     }
                 }
             }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .background {
-                    scheme == .dark ? Color(white:0.125) : Color(white:0.988)
-                    palette.accent.opacity(scheme == .dark ? 0.047 : 0.025)
-                }
+                .background(Hearth(scheme).paper)
         }.frame(minWidth: 950, minHeight: 685).tint(palette.accent)
         .environment(\.benchPalette,palette)
         .sheet(item:$model.historyRun) { run in
@@ -317,40 +369,56 @@ struct Dashboard: View {
     }
 
     private var overview: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        let palette = BenchPalette(model.appearance.palette,dark:scheme == .dark)
+        let names = historyNames
+        return VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 14) {
                 let metrics: [Metric] = [.cpu, .memory, .gpu, .swap]
                 ForEach(metrics.indices, id: \.self) { index in
-                    let metric = metrics[index]
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(metric.label).foregroundStyle(.secondary)
-                        Text(model.sample.display(metric)).rolling(model.sample.display(metric)).font(.title.weight(.medium)).monospacedDigit()
-                    }.frame(maxWidth: .infinity, alignment: .leading).padding(13)
+                    let metric = metrics[index], picked = machineMetric == index
+                    // A tile is also the chart's switch: the reading it shows is the one drawn below,
+                    // in the color of its dot.
+                    Button {
+                        machineMetric = index
+                        if index > 1 { historyApp = "" }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack(spacing: 6) {
+                                Circle().fill(picked ? Trend.color(index, palette) : Color.primary.opacity(0.14)).frame(width: 7, height: 7)
+                                Text(metric.label).foregroundStyle(picked ? Color.primary : Color.secondary)
+                            }
+                            Text(model.sample.display(metric)).font(.title.weight(.medium)).monospacedDigit()
+                        }.frame(maxWidth: .infinity, alignment: .leading).padding(7).contentShape(Rectangle())
+                    }.buttonStyle(RowButton(reach: 0)).padding(6)
                         .benchSurface()
+                        .help("Show " + metric.label + " in the chart").accessibilityAddTraits(picked ? .isSelected : [])
                         .enter(model.presentation, after: Double(index) * 0.06)
                 }
             }
-            HStack {
+            HStack(spacing: 12) {
                 Text("History").font(.headline)
+                BenchMenu(title: "Source", value: historyApp.isEmpty ? "Entire Mac" : (historyApp as NSString).deletingPathExtension,
+                          symbol: "square.stack.3d.up", width: 220,
+                          items: ["Entire Mac"] + names.map { ($0 as NSString).deletingPathExtension }) { index in
+                    historyApp = index == 0 ? "" : names[index - 1]
+                    // One application has no GPU or swap reading of its own.
+                    if index != 0 && machineMetric > 1 { machineMetric = 0 }
+                }
                 Spacer()
-                Picker("Source", selection: $historyApp) {
-                    Text("Entire Mac").tag("")
-                    Divider()
-                    ForEach(historyNames, id: \.self) { name in
-                        Text((name as NSString).deletingPathExtension).tag(name)
-                    }
-                }.labelsHidden().frame(width: 220)
+                RangePills(minutes: $machineMinutes)
             }
-            Trend(points: model.points, app: historyApp.isEmpty ? nil : historyApp, presentation: model.presentation).id(historyApp)
+            Trend(points: model.points, app: historyApp.isEmpty ? nil : historyApp, presentation: model.presentation,
+                  chosen: $machineMetric, range: $machineMinutes).id(historyApp)
                 .enter(model.presentation, after: 0.12)
             Divider()
             if model.issues.isEmpty {
-                Label("No active resource alerts", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                Label { Text("No active resource alerts").foregroundStyle(.secondary) }
+                    icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.sage) }
             }
             ForEach(model.issues, id: \.self) { issue in
                 Button { model.page = issue == .pressure ? 1 : 2; order = issue == .pressure ? 0 : 1 } label: {
                     Label(issue.advice, systemImage: "exclamationmark.triangle.fill")
-                }.buttonStyle(.link)
+                }.buttonStyle(BenchButton(quiet: true, accent: .orange)).padding(.leading, -13)
             }
         }
     }
@@ -361,15 +429,11 @@ struct Dashboard: View {
         let ram = max(1,Double(list.compactMap(\.bytes).max() ?? 0))
         let cpu = max(1,list.compactMap(\.cpu).max() ?? 0)
         return VStack(spacing: 10) {
-            HStack {
-                TextField(apps ? "Search applications" : "Search processes, apps or PID", text: $query)
-                    .textFieldStyle(.roundedBorder)
-                Picker("Sort by", selection: $order) {
-                    Text("Memory").tag(0)
-                    Text("CPU").tag(1)
-                    Text("Name").tag(2)
-                }.frame(width: 175)
-                Text("\(list.count)").monospacedDigit().foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                ResourceSearch(prompt: apps ? "Search applications" : "Search processes, apps or PID", query: $query)
+                let orders = ["Memory", "CPU", "Name"]
+                BenchMenu(title: "Sort by", value: orders[order], symbol: "arrow.up.arrow.down", width: 140, items: orders) { order = $0 }
+                Text("\(list.count)").monospacedDigit().foregroundStyle(.secondary).frame(minWidth: 28, alignment: .trailing)
             }
             Table(list, selection: $selection) {
                 TableColumn(apps ? "Application" : "Process") { row in
@@ -389,7 +453,7 @@ struct Dashboard: View {
                     UsageCell(text:memory(row.bytes),share:Double(row.bytes ?? 0)/ram,color:palette.local)
                         .help("Bars compare memory with the highest value in this list.")
                 }.width(125)
-            }.id(model.page).frame(minHeight: 150)
+            }.id(model.page).modifier(PlainTable()).frame(minHeight: 150).padding(.horizontal, 3).benchSurface()
             if let row = list.first(where: { $0.id == selection }) {
                 HStack {
                     Text(row.name).font(.headline).lineLimit(1)
@@ -410,7 +474,7 @@ struct Dashboard: View {
                         }
                         Button("Reveal") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
                     }
-                }
+                }.buttonStyle(BenchButton())
                 if apps {
                     Trend(points: model.points, app: (row.id as NSString).lastPathComponent).frame(height: 178).enter(row.id)
                 }

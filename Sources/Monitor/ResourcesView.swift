@@ -45,6 +45,52 @@ private struct ModelTabs: View {
     }
 }
 
+// One checked port: whether a model server answers on it and what it serves.
+private struct ServerRow: View {
+    let port: Int
+    let service: ModelService?
+    let checked: Bool
+    let remove: () -> Void
+    @State private var hovered = false
+    // Where these servers listen unless told otherwise. It is a hint beside the port, never the finding.
+    private static let usual = [11434: "Ollama", 1234: "LM Studio", 8080: "llama.cpp", 8000: "vLLM"]
+
+    private var title: String {
+        let hint = Self.usual[port].map { "the usual port of " + $0 }
+        guard let service else { return hint.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? "Custom port" }
+        return service.kind == "Ollama" || hint == nil ? service.kind : service.kind + " · " + hint!
+    }
+    private var finding: String {
+        guard let service else { return checked ? "Nothing answered" : "Checking…" }
+        switch service.state {
+        case "Loaded": return service.models.isEmpty ? "Running, no model loaded" : "\(service.models.count) loaded"
+        case "Advertised": return service.models.isEmpty ? "Answering, no models listed" : "\(service.models.count) offered"
+        default: return service.state
+        }
+    }
+    var body: some View {
+        let answering = service != nil && service?.state != "Authentication required"
+        HStack(alignment: .top, spacing: 12) {
+            Circle().fill(answering ? Color.sage : service != nil ? Color.sand : Color.gray.opacity(0.45))
+                .frame(width: 8, height: 8).padding(.top, 6)
+            Text(verbatim: ":\(port)").font(.body.weight(.semibold)).monospacedDigit().frame(width: 62, alignment: .leading)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).foregroundStyle(service == nil ? Color.secondary : Color.primary)
+                if let service {
+                    ForEach(service.models.prefix(8), id: \.self) { Text($0).font(.callout).foregroundStyle(.secondary).textSelection(.enabled) }
+                    if service.models.count > 8 { Text("and \(service.models.count - 8) more").font(.caption).foregroundStyle(.secondary) }
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            Text(finding).foregroundStyle(service == nil ? Color.secondary : Color.primary).monospacedDigit()
+            Button(action: remove) {
+                Image(systemName: "minus.circle").foregroundStyle(.secondary).frame(width: 24, height: 20).contentShape(Rectangle())
+            }.buttonStyle(RowButton(reach: 2)).opacity(hovered ? 1 : 0)
+                .help("Stop checking port \(port)").accessibilityLabel("Stop checking port \(port)")
+        }.padding(.vertical, 9).contentShape(Rectangle()).onHover { hovered = $0 }
+            .accessibilityElement(children: .contain)
+    }
+}
+
 struct ResourcesView: View {
     @Environment(\.benchPalette) private var palette
     @ObservedObject var model: MonitorModel
@@ -61,6 +107,7 @@ struct ResourcesView: View {
     @State private var drive = ""
     @State private var drives = [Drive]()
     @State private var storageOrder = 0
+    @State private var hoveredItem: String?
     @State private var runs = [Experiment]()
     @State private var selectedKeys = [String]()
     private var selection:[Experiment] {
@@ -127,7 +174,25 @@ struct ResourcesView: View {
                               symbol:"internaldrive",width:190,items:drives.map(\.name)) { [drives] index in
                         drive = drives[index].id
                     }
-                } else if tab == 0 { Text("Run registry").font(.headline) }
+                } else if tab == 0 {
+                    // The page is named above. This row is what can be done with the runs on it.
+                    if !runs.isEmpty {
+                        let live = runs.filter(active).count
+                        HStack(spacing:3) {
+                            scope("Active  \(live)",all:false,enabled:live > 0)
+                            scope("All  \(runs.count)",all:true)
+                        }
+                    }
+                    Button {
+                        model.comparing = true
+                    } label: {
+                        Label(selection.isEmpty ? "Compare" : "Compare (\(selection.count))",systemImage:"chart.xyaxis.line")
+                    }.buttonStyle(BenchButton(primary:selection.count >= 2))
+                        .disabled(selection.count < 2).help("Select two to four experiments")
+                    if !selection.isEmpty {
+                        Button("Clear") { selectedKeys = [] }.buttonStyle(BenchButton(quiet:true))
+                    }
+                }
                 Spacer()
                 if tab == 1 && downloads.page == 1 { EmptyView() }
                 else if tab == 0 {
@@ -148,7 +213,7 @@ struct ResourcesView: View {
             .background(alignment:.bottom) { if tab == 1 { Divider() } }
             if tab == 0 {
                 HStack(spacing:12) {
-                    Toggle("Auto-discover",isOn:$remote.autoDiscover).toggleStyle(.switch).controlSize(.small)
+                    Toggle("Auto-discover",isOn:$remote.autoDiscover).toggleStyle(.switch).controlSize(.small).tint(Color.sage)
                         .help("Match TensorBoard, W&B and training logs to active processes every 45 seconds. Manual links take priority.")
                     if remote.autoDiscover {
                         ForEach(remote.selected.isEmpty ? [""] : ["",remote.selected],id:\.self) { host in
@@ -157,6 +222,14 @@ struct ResourcesView: View {
                                 .foregroundStyle(.secondary).lineLimit(1)
                         }
                     }
+                    Spacer(minLength:8)
+                    if !model.notifications {
+                        Button("Enable alerts",action:model.toggle).buttonStyle(BenchButton())
+                    }
+                    Button("Copy CLI Path") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/monitorctl").path, forType: .string)
+                    }.buttonStyle(BenchButton(quiet:true)).help("Copy the path of monitorctl, the tool a run or an agent reports with")
                 }.font(.callout)
             }
             if !error.isEmpty && (local || tab == 0) { Text(error).foregroundStyle(.orange).textSelection(.enabled) }
@@ -286,51 +359,28 @@ struct ResourcesView: View {
 
     private var experiments: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Tracked runs").font(.title3.bold())
-                if !runs.isEmpty {
-                    let live = runs.filter(active).count
-                    HStack(spacing:3) {
-                        scope("Active  \(live)",all:false,enabled:live > 0)
-                        scope("All  \(runs.count)",all:true)
-                    }
-                }
-                Button {
-                    model.comparing = true
-                } label: {
-                    Label(selection.isEmpty ? "Compare" : "Compare (\(selection.count))",systemImage:"chart.xyaxis.line")
-                }.buttonStyle(BenchButton(primary:selection.count >= 2))
-                    .disabled(selection.count < 2).help("Select two to four experiments")
-                if !selection.isEmpty {
-                    Button("Clear") { selectedKeys = [] }.buttonStyle(BenchButton(quiet:true))
-                }
-                Spacer()
-                if !model.notifications {
-                    Button("Enable alerts",action:model.toggle).buttonStyle(BenchButton())
-                }
-                Button("Copy CLI Path") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/monitorctl").path, forType: .string)
-                }
-            }
             if runs.isEmpty {
                 VStack(spacing: 9) {
                     Image(systemName: "waveform.path.ecg.rectangle").font(.largeTitle).foregroundStyle(.secondary)
                     Text("No experiments tracked").font(.headline)
                     Text(remote.autoDiscover ? "Watching for TensorBoard, W&B and step-based training logs." : "Track a process or import a training log.").foregroundStyle(.secondary)
-                    Button("Browse Processes") { model.page = 2 }
+                    Button("Browse Processes") { model.page = 2 }.buttonStyle(BenchButton())
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List(listed) { run in
                     let task = model.sample.processes.first { $0.pid == run.pid && $0.start == run.start }
                     VStack(alignment: .leading, spacing: 7) {
                         HStack {
-                            Toggle(isOn:Binding(get:{ selectedKeys.contains(run.historyKey) },set:{ enabled in
-                                if enabled && selectedKeys.count < 4 { selectedKeys.append(run.historyKey) }
+                            let marked = selectedKeys.contains(run.historyKey)
+                            Button {
+                                if !marked && selectedKeys.count < 4 { selectedKeys.append(run.historyKey) }
                                 else { selectedKeys.removeAll { $0 == run.historyKey } }
-                            })) { Text("Compare " + run.name) }
-                                .toggleStyle(.checkbox).labelsHidden().disabled(selectedKeys.count >= 4 && !selectedKeys.contains(run.historyKey))
-                                .help("Select up to four runs")
+                            } label: {
+                                Image(systemName:marked ? "checkmark.square.fill" : "square").font(.system(size:15))
+                                    .foregroundStyle(marked ? Color.primary : Color.secondary).frame(width:20,height:22).contentShape(Rectangle())
+                            }.buttonStyle(.plain).disabled(selectedKeys.count >= 4 && !marked)
+                                .help("Select up to four runs").accessibilityLabel("Compare " + run.name)
+                                .accessibilityAddTraits(marked ? .isSelected : [])
                             Text(run.name).font(.headline).lineLimit(1).truncationMode(.middle)
                             TaskBadge(state:remote.status(run))
                             Button("Training") { trainingRun = run }.buttonStyle(BenchButton(quiet:true))
@@ -345,11 +395,11 @@ struct ResourcesView: View {
                                     remote.windowsSearch = run.remotePID.map(String.init) ?? ""
                                     remote.scope(true)
                                     model.page = 5
-                                }.disabled(remote.job(run) == nil)
+                                }.buttonStyle(BenchButton(quiet:true)).disabled(remote.job(run) == nil)
                             }
-                            if let path = run.folder { reveal(path) }
+                            if let path = run.folder { reveal(path).buttonStyle(BenchButton(quiet:true)) }
                             if task != nil && ["running","paused"].contains(run.state) {
-                                Button(run.state == "paused" ? "Resume…" : "Pause…") { confirming = run }
+                                Button(run.state == "paused" ? "Resume…" : "Pause…") { confirming = run }.buttonStyle(BenchButton())
                             }
                         }
                         if let forecast = forecasts.estimates[run.historyKey] {
@@ -367,17 +417,12 @@ struct ResourcesView: View {
                                 Spacer(minLength:0)
                             }
                             if open {
-                                Grid(alignment:.leading,horizontalSpacing:14,verticalSpacing:4) {
-                                    ForEach(forecast.details(now:now,alive:alive,alerts:model.notifications),id:\.0) { label,value in
-                                        GridRow {
-                                            Text(label).foregroundStyle(.secondary)
-                                            Text(value).monospacedDigit()
-                                        }
-                                    }
-                                }.font(.callout).padding(.vertical,2)
+                                RunDetails(run:run,forecast:forecast,alive:alive,now:now,alerts:model.notifications,
+                                           color:RunTone(forecast,alive:alive,now:now).color(palette),note:false)
+                                    .padding(.top,3).padding(.bottom,4).padding(.trailing,10)
                             }
                         } else if let progress = run.progress {
-                            HStack { ProgressView(value: Double(progress), total: 100); Text("\(progress)%") }
+                            HStack { ProgressView(value: Double(progress), total: 100).tint(palette.accent); Text("\(progress)%").monospacedDigit() }
                         }
                         HStack {
                             if run.cloud?.id != run.id && (run.cloud != nil || !cloud.projects.isEmpty) {
@@ -412,40 +457,52 @@ struct ResourcesView: View {
                         }
                         if let note = run.note { Text(note).lineLimit(2).textSelection(.enabled) }
                     }.padding(.vertical, 6)
-                }
+                }.scrollContentBackground(.hidden).benchSurface()
             }
             Text("Reported runs rely on agent updates. An unavailable PID does not prove success.").font(.caption).foregroundStyle(.secondary)
         }
     }
 
+    private func addPort() {
+        if let n = Int(port), (1...65535).contains(n), settings.ports.count < 16 {
+            change { $0.ports.append(n) }; port = ""
+            Task { await probe() }
+        } else { error = "Enter a port from 1 to 65535. Up to 16 ports." }
+    }
+    // Model servers on this Mac. Every port that is asked has its own line whether or not something
+    // answers, so an empty result still says what was looked at.
     private var models: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("127.0.0.1").font(.headline)
-                Text(settings.ports.map(String.init).joined(separator: ", ")).foregroundStyle(.secondary)
-                Spacer()
-                TextField("Port", text: $port).frame(width: 64)
-                Button("Add") {
-                    if let n = Int(port), (1...65535).contains(n), settings.ports.count < 16 {
-                        change { $0.ports.append(n) }; port = ""
-                        Task { await probe() }
-                    } else { error = "Enter a port from 1 to 65535. Up to 16 ports." }
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Model servers on this Mac").font(.headline)
+                    Text("Each port on 127.0.0.1 is asked which models it serves.").font(.callout).foregroundStyle(.secondary)
                 }
+                Spacer(minLength: 12)
+                TextField("Port", text: $port).textFieldStyle(.plain).onSubmit(addPort)
+                    .padding(.horizontal, 11).frame(width: 86, height: 32)
+                    .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .accessibilityLabel("Port to check")
+                Button("Add Port", action: addPort).buttonStyle(BenchButton())
             }
-            if services.isEmpty {
-                Text(checked == nil ? "Checking local servers…" : "No compatible model list found on these ports.")
-                    .foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                List(services) { service in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("\(service.kind) · :\(service.port)").font(.headline)
-                        Text(service.state).foregroundStyle(.secondary)
-                        if service.models.isEmpty && service.kind == "Ollama" { Text("No models loaded") }
-                        ForEach(service.models, id: \.self) { Text($0).textSelection(.enabled) }
-                    }.padding(.vertical, 5)
-                }
+            ScrollView {
+                VStack(spacing: 0) {
+                    if settings.ports.isEmpty {
+                        Text("No port is checked. Add the one your server listens on.").foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 12)
+                    }
+                    ForEach(settings.ports, id: \.self) { number in
+                        ServerRow(port: number, service: services.first { $0.port == number }, checked: checked != nil) {
+                            change { $0.ports.removeAll { $0 == number } }
+                            services.removeAll { $0.port == number }
+                        }
+                        if number != settings.ports.last { Divider().padding(.leading, 21) }
+                    }
+                }.padding(.horizontal, 15).padding(.vertical, 5).benchSurface()
             }
-            if let checked { Text("Checked \(checked, style: .time) · An advertised model may not be loaded.").font(.caption) }
+            if let checked {
+                Text("Checked \(checked, style: .time) · An advertised model may not be loaded.").font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -462,16 +519,15 @@ struct ResourcesView: View {
                 let sorts = ["Largest","Oldest change","Weights"]
                 BenchMenu(title:"Order",value:sorts[storageOrder],symbol:"arrow.up.arrow.down",width:150,items:sorts) { storageOrder = $0 }
                 Toggle("Review (\(candidates.count))", isOn: $review).toggleStyle(.button).buttonStyle(BenchButton(primary:review))
-                Menu("Folders (\(inventory.roots.count))") {
-                    ForEach(inventory.roots, id: \.self) { path in
-                        Button(path) { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
-                        if settings.folders.contains(path) {
-                            Button("Stop watching " + (path as NSString).lastPathComponent) {
-                                change { $0.folders.removeAll { $0 == path } }
-                            }
-                        }
+                let folders: [(String,() -> Void)] = inventory.roots.flatMap { path -> [(String,() -> Void)] in
+                    var list: [(String,() -> Void)] = [("Open " + path,{ NSWorkspace.shared.open(URL(fileURLWithPath: path)) })]
+                    if settings.folders.contains(path) {
+                        list.append(("Stop watching " + (path as NSString).lastPathComponent,{ change { $0.folders.removeAll { $0 == path } } }))
                     }
-                }.menuStyle(.borderlessButton).fixedSize()
+                    return list
+                }
+                BenchMenu(title:"Indexed folders",value:"Folders (\(inventory.roots.count))",symbol:"folder",width:150,
+                          items:folders.map(\.0)) { folders[$0].1() }
             }
             if inventory.incomplete { Text("Partial scan · review disabled. Check permissions or select a smaller folder.").foregroundStyle(.orange) }
             List(visibleItems) { item in
@@ -485,6 +541,7 @@ struct ResourcesView: View {
                             if let date = item.latest { Text(date, style: .date) }
                             if let reason = item.reason { Text(reason).foregroundStyle(.orange) }
                             if item.protected { Label("Protected", systemImage: "lock") }
+                            if settings.keep.contains(item.path) { Label("Kept", systemImage: "pin.fill") }
                         }.font(.caption)
                         if !item.runs.isEmpty { Text("Runs · " + item.runs.joined(separator: ", ")).font(.caption).lineLimit(1) }
                         HStack {
@@ -494,15 +551,23 @@ struct ResourcesView: View {
                         }.font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Text(sizeText(item.bytes)).monospacedDigit()
-                    Button(settings.keep.contains(item.path) ? "Unpin" : "Keep") {
-                        change { settings in
-                            if settings.keep.contains(item.path) { settings.keep.removeAll { $0 == item.path } }
-                            else { settings.keep.append(item.path) }
-                        }
-                    }.disabled(scanning)
-                    reveal(item.path)
+                    // What can be done with a folder comes up under the pointer, beside its size, so
+                    // the sizes stay in one column at the edge. The context menu has both actions too.
+                    let kept = settings.keep.contains(item.path), over = hoveredItem == item.path
+                    HStack(spacing:8) {
+                        Button(kept ? "Unpin" : "Keep") { keep(item.path) }.disabled(scanning)
+                        reveal(item.path)
+                    }.opacity(over ? 1 : 0).allowsHitTesting(over).accessibilityHidden(!over)
+                    Text(sizeText(item.bytes)).monospacedDigit().frame(minWidth:86,alignment:.trailing)
                 }.padding(.vertical, 6).buttonStyle(BenchButton()).listRowBackground(Color.clear)
+                    .contentShape(Rectangle())
+                    .onHover { inside in
+                        if inside { hoveredItem = item.path } else if hoveredItem == item.path { hoveredItem = nil }
+                    }
+                    .contextMenu {
+                        Button(settings.keep.contains(item.path) ? "Unpin" : "Keep") { keep(item.path) }.disabled(scanning)
+                        Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: item.path)]) }
+                    }
             }.listStyle(.plain).scrollContentBackground(.hidden).padding(.horizontal,8).benchSurface()
             .overlay { if visibleItems.isEmpty && !scanning { Text("No matching items").foregroundStyle(.secondary) } }
             HStack {
@@ -538,6 +603,12 @@ struct ResourcesView: View {
         return parts.filter { $0.bytes > 0 }
     }
 
+    private func keep(_ path: String) {
+        change { settings in
+            if settings.keep.contains(path) { settings.keep.removeAll { $0 == path } }
+            else { settings.keep.append(path) }
+        }
+    }
     private func reveal(_ path: String) -> some View {
         Button("Reveal") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
     }

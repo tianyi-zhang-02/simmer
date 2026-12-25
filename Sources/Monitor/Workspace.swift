@@ -178,14 +178,17 @@ private struct SidebarRow: View {
     @State private var hovered = false
 
     var body: some View {
-        let accent = palette.accent
         Button(action:action) {
             HStack(spacing:11) {
+                // By day the selected row sits on gold, so its ink is the dark one. By night only its
+                // symbol is gold.
+                let look = Hearth(scheme)
                 Image(systemName:symbol)
-                    .font(.system(size:14,weight:.medium))
-                    .foregroundStyle(active ? accent : Color.primary.opacity(hovered ? 0.92 : 0.65))
+                    .font(.system(size:14,weight:active ? .semibold : .medium))
+                    .foregroundStyle(active ? (look.flat ? look.gold : Hearth.coal) : Color.primary.opacity(hovered ? 0.92 : 0.65))
                     .frame(width:18)
                 Text(title).font(.system(size:13,weight:active ? .semibold : .regular))
+                    .foregroundStyle(active && !look.flat ? Hearth.coal : Color.primary)
                     .lineLimit(1).truncationMode(.middle)
                 Spacer(minLength:0)
                 if let status {
@@ -240,8 +243,8 @@ struct Sidebar: View {
     var body: some View {
         VStack(alignment:.leading,spacing:3) {
             HStack(spacing:8) {
-                Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:39,height:39)
-                Text("Bench").font(.system(size:21,weight:.bold))
+                Image(nsImage:Brand.face).resizable().interpolation(.high).frame(width:39,height:39)
+                Text("Bench").font(.system(size:21,weight:.bold,design:.serif))
             }.padding(.leading,6).padding(.bottom,18)
             heading("WORKSPACE")
             link("Overview","house",0)
@@ -293,9 +296,10 @@ struct Sidebar: View {
             GeometryReader { proxy in
                 if let anchor {
                     let rect = proxy[anchor]
-                    RoundedRectangle(cornerRadius:10,style:.continuous)
-                        .fill(Color.white.opacity(dark ? 0.115 : 0.74))
-                        .shadow(color:.black.opacity(dark ? 0 : 0.045),radius:2,y:1)
+                    let look = Hearth(scheme), shape = RoundedRectangle(cornerRadius:10,style:.continuous)
+                    shape.fill(look.flat ? Color.white.opacity(0.075) : look.gold)
+                        .overlay(shape.strokeBorder(look.line,lineWidth:1.5).opacity(look.flat ? 0 : 1))
+                        .background(shape.fill(look.line).offset(y:2).opacity(look.flat ? 0 : 1))
                         .frame(width:rect.width,height:rect.height)
                         .offset(x:rect.minX,y:rect.minY)
                         .animation(reduced || checkReducedMotion ? nil : .benchNavigation,value:rect.minY)
@@ -303,7 +307,7 @@ struct Sidebar: View {
             }.allowsHitTesting(false).accessibilityHidden(true)
         }
         .padding(.horizontal,12).padding(.vertical,20).frame(width:192)
-            .background { Glass(); palette.accent.opacity(dark ? 0.065 : 0.055) }
+            .background(Hearth(scheme).side)
             // Command-1 to Command-6 follow the sidebar from top to bottom.
             .background {
                 let pages = [(0,0),(3,0),(3,1),(3,2),(1,0),(2,0)]
@@ -339,43 +343,70 @@ private struct DeviceTile: View {
     var memoryTitle = "Memory"
     let readings:[Double?]
     let footer:String
+    // Which of the three readings the chart below is showing, and how to ask it for another.
+    var charted:Int?
+    var chart:((Int)->Void)?
     let open:()->Void
     @State private var hovered = false
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.colorScheme) private var scheme
 
     private func measurement(_ index:Int) -> some View {
         let value = readings[index]
         let display = value.map { String(format:"%.0f%%",$0) } ?? "—"
         let ink = (value ?? 0) >= 95 ? Color.sand : color
         return VStack(alignment:.leading,spacing:5) {
-            Text(["CPU",memoryTitle,"GPU"][index]).font(.callout.weight(.medium)).foregroundStyle(.secondary)
-            Text(display).font(.system(size:25,weight:.semibold)).monospacedDigit().rolling(display)
+            Text(["CPU",memoryTitle,"GPU"][index]).font(.callout.weight(.medium))
+                .foregroundStyle(charted == index ? Color.primary : Color.secondary)
+            // A reading that changes on the timer changes at once. Rolling its digits redrew the
+            // window for most of a second at every sample, which cost a tenth of a core.
+            Text(display).font(.system(size:25,weight:.semibold)).monospacedDigit()
             GeometryReader { geo in
                 Capsule().fill(ink.opacity(0.13)).overlay(alignment:.leading) {
                     Capsule().fill(ink).frame(width:geo.size.width*min(1,max(0,(value ?? 0)/100)))
-                        .animation(reduced || checkReducedMotion ? nil : .easeOut(duration:0.28),value:value)
                 }
             }.frame(height:4)
         }.frame(maxWidth:.infinity,alignment:.leading)
     }
+    // The tile opens its machine. Where Overview has a chart, each reading is a button of its own
+    // that puts that reading in the chart.
     var body: some View {
-        Button(action:open) {
-            VStack(alignment:.leading,spacing:0) {
-                HStack(spacing:8) {
-                    Image(systemName:symbol).foregroundStyle(color).font(.system(size:16,weight:.medium))
-                    Text(title).font(.system(size:16,weight:.semibold)).lineLimit(1).truncationMode(.middle)
-                    Spacer(minLength:4)
-                    Circle().fill(warning ? Color.sand : color).frame(width:6,height:6)
-                    Text(state).font(.callout.weight(.medium)).lineLimit(1)
-                    Image(systemName:"chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
-                }
-                Text(detail).font(.callout).foregroundStyle(.secondary).padding(.top,4).lineLimit(1)
-                HStack(spacing:18) { ForEach(0..<3,id:\.self) { measurement($0) } }.padding(.vertical,13)
-                Text(footer).font(.callout).monospacedDigit().foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.82)
-            }.padding(16).frame(maxWidth:.infinity,alignment:.leading)
-                .background(LinearGradient(colors:[color.opacity(hovered ? 0.105 : 0.04),.clear],startPoint:.topLeading,endPoint:.bottomTrailing))
-                .benchSurface().contentShape(Rectangle())
-        }.buttonStyle(.plain).onHover { hovered = $0 }
+        let names = ["CPU",memoryTitle,"GPU"]
+        VStack(alignment:.leading,spacing:0) {
+            Button(action:open) {
+                VStack(alignment:.leading,spacing:0) {
+                    HStack(spacing:8) {
+                        Image(systemName:symbol).foregroundStyle(color).font(.system(size:16,weight:.medium))
+                        Text(title).font(.system(size:16,weight:.semibold)).lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength:4)
+                        Circle().fill(warning ? Color.sand : color).frame(width:6,height:6)
+                        Text(state).font(.callout.weight(.medium)).lineLimit(1)
+                        Image(systemName:"chevron.right").font(.caption.bold()).foregroundStyle(hovered ? .primary : .secondary)
+                            .offset(x:hovered && !reduced && !checkReducedMotion ? 2 : 0)
+                    }
+                    Text(detail).font(.callout).foregroundStyle(.secondary).padding(.top,4).lineLimit(1)
+                }.padding([.horizontal,.top],16).padding(.bottom,chart == nil ? 0 : 5).frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            if let chart {
+                HStack(spacing:18) {
+                    ForEach(0..<3,id:\.self) { index in
+                        Button { chart(index) } label: { measurement(index).padding(.vertical,8).contentShape(Rectangle()) }
+                            .buttonStyle(RowButton(reach:7)).help("Show " + names[index] + " in the chart")
+                            .accessibilityLabel(names[index]).accessibilityAddTraits(charted == index ? .isSelected : [])
+                    }
+                }.padding(.horizontal,16)
+            }
+            Button(action:open) {
+                VStack(alignment:.leading,spacing:0) {
+                    if chart == nil { HStack(spacing:18) { ForEach(0..<3,id:\.self) { measurement($0) } }.padding(.vertical,13) }
+                    Text(footer).font(.callout).monospacedDigit().foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.82)
+                }.padding([.horizontal,.bottom],16).padding(.top,chart == nil ? 0 : 5).frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+        }
+        // By night the tile carries no tint of its own until the pointer is on it.
+        .background(LinearGradient(colors:[color.opacity(hovered ? 0.1 : Hearth(scheme).flat ? 0 : 0.04),.clear],startPoint:.topLeading,endPoint:.bottomTrailing))
+        .benchSurface(bold:true).onHover { hovered = $0 }
+        .animation(reduced || checkReducedMotion ? nil : .easeOut(duration:0.14),value:hovered)
     }
 }
 
@@ -425,8 +456,8 @@ private struct ActivitySummary:View {
                     else { TaskBadge(state:state) }
                 }.frame(width:115,alignment:.trailing)
                 Image(systemName:"chevron.right").foregroundStyle(.tertiary).font(.caption)
-            }.frame(height:31).contentShape(Rectangle())
-        }.buttonStyle(.plain)
+            }.padding(.horizontal,7).frame(height:31).contentShape(Rectangle())
+        }.buttonStyle(RowButton(reach:0))
     }
     var body:some View {
         let experiments = runs
@@ -476,8 +507,8 @@ private struct ActivitySummary:View {
                         }
                     }
                 }
-            }.frame(height:97)
-        }.padding(.horizontal,17).padding(.vertical,13).benchSurface()
+            }.frame(height:97).padding(.horizontal,-7)   // a row's light under the pointer reaches past its text
+        }.padding(.horizontal,17).padding(.vertical,13).benchSurface(bold:true)
     }
 }
 
@@ -486,6 +517,13 @@ struct WorkspaceOverview:View {
     @ObservedObject var model:MonitorModel
     @ObservedObject var remote:Connections
     @Environment(\.benchPalette) private var palette
+    // The tiles list CPU, memory and GPU. The chart lists memory first.
+    private static let tabs = [1,0,2]
+    private var charted:Int? { model.appearance.overview.contains(.history) ? Self.tabs.firstIndex(of:model.historyMetric) : nil }
+    private var chart:((Int)->Void)? {
+        guard model.appearance.overview.contains(.history) else { return nil }
+        return { index in model.historyMetric = Self.tabs[index] }
+    }
     private var localTile:some View {
         let machine = ProcessInfo.processInfo
         let ram = ByteCountFormatter.string(fromByteCount:Int64(machine.physicalMemory),countStyle:.memory)
@@ -493,7 +531,8 @@ struct WorkspaceOverview:View {
         let memory = model.sample.values[.memory].map { String(format:"%.1f GiB",$0*Double(machine.physicalMemory)/1073741824) } ?? "—"
         return DeviceTile(title:"This Mac",symbol:"laptopcomputer",detail:"\(machine.processorCount) cores  ·  \(ram) memory",
                           state:model.issues.first?.label ?? "Local",warning:!model.issues.isEmpty,color:palette.local,
-                          readings:values,footer:"RAM  \(memory) used     ·     Swap  \(model.sample.display(.swap))") { model.page = 4 }
+                          readings:values,footer:"RAM  \(memory) used     ·     Swap  \(model.sample.display(.swap))",
+                          charted:charted,chart:chart) { model.page = 4 }
     }
     private var remoteTile:some View {
         let snap = remote.live ? remote.displayed : nil
@@ -510,7 +549,7 @@ struct WorkspaceOverview:View {
         } else if let snap { footer = "RAM  " + bytesText(snap.ramUsed) + " / " + bytesText(snap.ram) }
         return DeviceTile(title:remote.selected.isEmpty ? "Remote" : remote.selected,symbol:"server.rack",
                           detail:detail,state:state,warning:!remote.live,color:palette.remote,
-                          memoryTitle:snap?.ramLabel ?? "Memory",readings:values,footer:footer) {
+                          memoryTitle:snap?.ramLabel ?? "Memory",readings:values,footer:footer,charted:charted,chart:chart) {
             if remote.selected.isEmpty { remote.choosing = true } else { model.page = 5 }
         }
     }
@@ -529,8 +568,8 @@ struct WorkspaceOverview:View {
                             remoteTile.enter(model.presentation,after:0.045)
                         }
                     case .history:
-                        DeviceHistory(points:model.points,remote:remote)
-                            .padding(.horizontal,17).padding(.vertical,12).benchSurface()
+                        DeviceHistory(points:model.points,remote:remote,metric:$model.historyMetric)
+                            .padding(.horizontal,17).padding(.vertical,12).benchSurface(bold:true)
                     case .activity:
                         ActivitySummary(model:model,remote:remote,downloads:model.downloads,openApp:openApp,runsShown:panels.contains(.runs))
                             .frame(height:panels.count == 1 ? 420 : 186).enter(model.presentation,after:0.1)
@@ -711,4 +750,10 @@ struct EventButton: View {
             }.padding(18).frame(width:400,height:340)
         }
     }
+}
+
+// The logo beside the app's name. It is shown small, so it is the pet's face from close by and not
+// the whole icon with its chip.
+enum Brand {
+    static let face: NSImage = Bundle.main.url(forResource:"BenchFace",withExtension:"png").flatMap { NSImage(contentsOf:$0) } ?? NSApp.applicationIconImage
 }

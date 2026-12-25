@@ -53,12 +53,7 @@ struct ExperimentCharts:View {
                 Label(run.remoteHost ?? "This Mac",systemImage:run.remoteHost == nil ? "laptopcomputer" : "server.rack")
                 if let pid = run.remotePID ?? run.pid.map(Int.init) { Text("PID " + String(pid)) }
                 Spacer()
-                Picker("Range",selection:$minutes) {
-                    Text("15m").tag(15)
-                    Text("1h").tag(60)
-                    Text("24h").tag(1440)
-                    Text("Full run").tag(0)
-                }.labelsHidden().pickerStyle(.segmented).frame(width:255)
+                BenchSegments("Range",selection:$minutes,options:[(15,"15m"),(60,"1h"),(1440,"24h"),(0,"Full run")]).frame(width:255)
             }
             LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:10) {
                 ForEach(0..<4,id:\.self) { index in
@@ -85,7 +80,7 @@ struct ExperimentCharts:View {
                 Button("Clear history…") { confirm = true }.disabled(points.isEmpty).buttonStyle(BenchButton())
             }
         }.padding(20).frame(width:770)
-            .background(Color(nsColor:.windowBackgroundColor))
+            .background(Paper())
             .alert("Clear this experiment’s history?",isPresented:$confirm) {
                 Button("Cancel",role:.cancel) {}
                 Button("Clear",role:.destructive) { Task { await load(clear:true) } }

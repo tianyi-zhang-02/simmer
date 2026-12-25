@@ -76,6 +76,7 @@ For example, show a dark two-ring panel without the list or summary.
 | appCount | Integer 1–10 |
 | overview | Any nonempty ordered subset of runs, machines, history, activity |
 | runLine | Any nonempty ordered subset of progress, left, finish, margin, updated |
+| widgetStyle | pet or card, default pet. How the floating widget looks |
 | widgetRuns | Integer 0–3, default 1. Run lines on the desktop card |
 | menuBarRun | true or false, default true. Time left for the next run beside the menu bar icon |
 
@@ -90,6 +91,19 @@ arrows. The page scrolls when they do not all fit. The first block opens
 with one sentence: how many runs there are, when the next one finishes,
 and whether any is unconfirmed. With nothing running it names the last run
 that ended within a day.
+
+Click a run's line and it opens in place: a bar from its start to its
+expected finish with now marked on it, the machine, when it started, what
+the progress is counted in, the last reading, whether it was just seen
+running and which alerts are set. Click again to close it. The arrow that
+appears at the right of the line opens the run in Experiments. On a
+machine's tile, click CPU, Memory or GPU to put that reading in the chart
+below. The rest of the tile opens the machine.
+
+On a machine's own page the four readings at the top do the same: click
+CPU, Memory, GPU or Swap and the chart shows it, in the color of the dot
+beside the name. The menu beside History narrows the chart to one
+application, which has a CPU and a memory reading only.
 
 Run line picks the parts of a healthy run's line: progress, time left,
 expected finish, the margin and the age of the last log reading. A warning
@@ -110,13 +124,55 @@ past its estimate. Gray has no estimate. A healthy run carries no badge.
 
 ### Two widgets
 
-The floating card is drawn by Bench and refreshes every few seconds. It is
-the place for live hardware.
+The floating widget is drawn by Bench. By default it is a small pet: a
+flame that lives on a chip. It grows as the run closest to finishing gets
+on, and the strip on the chip is that run's progress in the color of its
+state. The line under it gives the time left. It flickers faster and
+throws more sparks when the GPU is busy.
+
+It is drawn the way a cel of fire is, in flat shapes of color with a
+colored line around them, and it does not hold still. Tongues rise out of
+it, let their tips go and sink back. Its eyes follow the pointer, and when
+the pointer is away it looks about for itself. Click it and it squashes,
+squeezes its eyes shut and flares up. Drag it and the fire streams out
+behind it, then swings back when you let go.
+
+- Click it and the line under it opens into the run's full line. Click
+  again within a few seconds for the next run.
+- Double-click it for the card of gauges. It opens a moment after the
+  second click, once it is clear no third is coming. The button at the
+  card's top right brings the pet back.
+- It can be teased. Sweep the pointer past it fast and the fire is blown
+  over and all but out, and it glares after the pointer once it has caught
+  again. Rub the pointer to and fro over its head and it shuts its eyes
+  and gives off sparks. Poke it five or six times in a row and it puffs
+  up, turns its back for a few seconds and looks round once before it
+  forgives you; stroking it brings it round sooner. None of this changes
+  what it reports. The line under it stays, a click still opens the run's
+  line, and a change in the run ends a sulk at once.
+- When a run ends it tells you so and waits until you click it. It cheers
+  only for a reported completion. A process that exited with an unknown
+  result gets a calm face and the word exited. A failed run leaves it
+  small and smoking.
+- When contact with the host is lost it burns pale and looks around.
+- With nothing running it sinks to an ember and sleeps.
+
+Settings → Display switches the floating widget between Pet and Card, or
+set `widgetStyle` to `pet` or `card`. With Reduce Motion on the pet holds
+still. The fire is a new drawing fifteen times a second, the way a
+hand-drawn one is, so its flicker is meant to look stepped. What moves it
+about stays smooth. To stay light on the machine it is drawn only that
+often while nothing else is moving, about half as often asleep, and on
+every frame only while it reacts to you. The card refreshes every few
+seconds and is the place for live hardware.
 
 The desktop widget is a system widget for macOS 14 and later. Right-click
 the desktop, choose Edit Widgets and search for Bench. The small size
-shows the run closest to finishing. The medium size lists up to three. It
-shows runs only, because the system redraws widgets on its own schedule.
+shows the run closest to finishing as a ring with the time left inside it.
+The medium size adds the run's details, or two more runs. It shows runs
+only, because the system redraws widgets on its own schedule. When the
+system tints widgets, a symbol marks a run that is unconfirmed or past its
+estimate, so the state does not depend on color.
 
 Bench writes what the widget shows to
 `~/Library/Application Support/WidgetFramework/Widget/status.json`, at
@@ -168,8 +224,9 @@ the live wallpaper behind the panel.
 Opening the dashboard on the same display expands a temporary copy of
 the widget into the window frame over 340 ms. Metric tiles enter 60 ms
 apart. Charts reveal from left to right on navigation or range changes.
-Sampling updates the existing content without replaying the entrance.
-Numeric transitions use macOS 14 or later. Reduce Motion skips these effects.
+Sampling updates the existing content without replaying the entrance, and
+a reading that follows the sampler changes at once. Only the caption under
+the pet rolls its digits, on macOS 14 or later. Reduce Motion skips these effects.
 Run the check with both `--check --check-reduced` to exercise the fallback
 without changing system preferences.
 
@@ -221,7 +278,8 @@ persists across launches to avoid repeat notifications.
 
 Overview and the widget summarize progress. The widget picks the nearest
 expected finish across tracked runs. In Experiments, click the estimate for
-its basis, last reading and pace variation. A step or epoch budget and two
+its basis, last reading and pace variation. It opens into the same bar and
+facts as a run's line on Overview. A step or epoch budget and two
 timed progress readings give an ETA. Bench can also use the percentage
 reported by a launcher. Early stopping, evaluation and stalled logs may
 change the result. A full progress bar alone never confirms success.
@@ -491,6 +549,18 @@ The library counts allocated bytes of resolved cache paths. Paths referenced
 by more than one entry are counted once under Shared. Unreferenced files,
 partial downloads and other supporting caches can make the Storage total larger.
 
+Click a model's line to open it in place. It shows where the model is
+kept, the drive, what it takes on disk and what it shares with other
+models, and the server that has it loaded. A missing file is listed with
+its own Repair button. Under that are the actions: copy or move, download
+or update, reveal in Finder, copy the path and copy the model ID. The
+context menu of the line has the same actions. Click MODEL or SIZE above
+the list to order it by name or by size.
+
+Servers has one line for every port that is checked, with what answered
+on it and the models it serves. Add Port adds one. The minus that appears
+under the pointer stops checking a port.
+
 Models and Storage share a machine picker. Select This Mac or a known SSH alias.
 Switching machines keeps Library or Transfers selected. The transfer filter
 can show all machines or just the selected machine. Servers is local only,
@@ -524,7 +594,9 @@ ignores the range causes a safe stop. Cancellation may leave partial files.
 Storage reports the selected local drive's capacity separately from the
 indexed folders across all drives. Use Add Folder for project or external
 disk folders and Reveal to inspect them. Keep protects an item from the
-review filter. Bench does not automatically remove files.
+review filter. Both appear beside a folder's size under the pointer and are
+in its context menu. A kept folder is marked Kept. Bench does not
+automatically remove files.
 
 ## Transfers and events
 

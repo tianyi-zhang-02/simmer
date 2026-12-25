@@ -2,12 +2,15 @@ import SwiftUI
 import WidgetCore
 
 // The first block of Overview: what is running, when the next run ends, and whether that is confirmed.
-// With nothing running it shrinks to one line and names the last run that ended.
+// With nothing running it shrinks to one line and names the last run that ended. A run's line opens
+// in place into what its estimate rests on, so checking one does not mean leaving the page.
 struct RunsPanel: View {
     @ObservedObject var model: MonitorModel
     @ObservedObject var remote: Connections
     @ObservedObject private var forecasts = RunForecasts.shared
     @Environment(\.benchPalette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var systemReduced
+    @State private var opened: String?
 
     private func open(_ run: Experiment?) {
         model.resourceTab = 0
@@ -21,7 +24,10 @@ struct RunsPanel: View {
         let headline = RunForecasts.headline(rows, now: now)
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 10) {
-                Image(systemName: "flask").font(.system(size: 15, weight: .medium)).foregroundStyle(palette.accent).frame(width: 23)
+                // The pet heads its own runs, in the mood it is in on the desktop.
+                Color.clear.frame(width: 23, height: 20).overlay(alignment: .bottom) {
+                    PetMark(mood: PetView.mood(rows, forecasts.finale, now: now), level: PetView.level(rows, forecasts.finale, now: now)).offset(y: 3)
+                }
                 Text(headline.text).font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(headline.warning ? Color.orange : Color.primary).lineLimit(1)
                 if rows.isEmpty, let last = forecasts.latest(remote, now: now) {
@@ -32,26 +38,152 @@ struct RunsPanel: View {
                 Button(rows.isEmpty ? "Track a run…" : "All experiments") { open(nil) }.buttonStyle(BenchButton(quiet: true))
             }
             ForEach(rows.prefix(3)) { row in
-                let tone = row.tone(now)
-                Button { open(row.run) } label: {
+                RunRow(row: row, now: now, status: remote.status(row.run), fields: model.appearance.runLine, alerts: model.notifications,
+                       shown: opened == row.id || (checkDetails && opened == nil && row.id == rows.first?.id),
+                       toggle: {
+                           withAnimation(systemReduced || checkReducedMotion ? nil : .benchNavigation) { opened = opened == row.id ? nil : row.id }
+                       },
+                       open: { open(row.run) })
+            }
+            if rows.count > 3 {
+                Text("\(rows.count - 3) more in Experiments").font(.callout).foregroundStyle(.secondary).padding(.leading, 33)
+            }
+        }.padding(.horizontal, 17).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading).benchSurface(bold: true)
+    }
+}
+
+// One run: its line, and under it, when asked for, where it is between its start and its expected
+// finish and what that estimate is based on.
+private struct RunRow: View {
+    let row: RunForecasts.Row
+    let now: Date
+    let status: String
+    let fields: [RunField]
+    let alerts: Bool
+    let shown: Bool
+    let toggle: () -> Void
+    let open: () -> Void
+    @State private var hovered = false
+    @Environment(\.benchPalette) private var palette
+
+    var body: some View {
+        let tone = row.tone(now)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 9) {
+                Button(action: toggle) {
                     HStack(spacing: 12) {
                         Circle().fill(tone.color(palette)).frame(width: 8, height: 8).frame(width: 23)
                         Text(row.run.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
                             .frame(width: 210, alignment: .leading).padding(.leading, -2)
                         StateBar(value: row.forecast?.fraction ?? 0, tone: tone).frame(width: 130)
-                        Text(row.forecast?.line(now: now, alive: row.alive, fields: model.appearance.runLine, compact: true) ?? "no estimate yet")
+                        Text(row.forecast?.line(now: now, alive: row.alive, fields: fields, compact: true) ?? "no estimate yet")
                             .monospacedDigit().lineLimit(1)
                             .foregroundStyle(tone == .waiting ? Color.secondary : tone == .unconfirmed ? Color.orange : Color.primary)
                         Spacer(minLength: 6)
                         // A healthy run needs no label. The badge appears when something is off.
-                        if tone != .live { TaskBadge(state: remote.status(row.run)) }
-                        Image(systemName: "chevron.right").foregroundStyle(.tertiary).font(.caption)
+                        if tone != .live { TaskBadge(state: status) }
+                        Image(systemName: "chevron.down").rotationEffect(.degrees(shown ? 180 : 0))
+                            .foregroundStyle(hovered || shown ? .secondary : .tertiary).font(.caption)
                     }.frame(height: 30).contentShape(Rectangle())
-                }.buttonStyle(.plain).help("Open " + row.run.name)
+                }.buttonStyle(RowButton(reach: 5)).help(shown ? "Hide the details" : "Show what this estimate rests on")
+                    .accessibilityValue(shown ? "Details shown" : "Details hidden")
+                // The way to the run's own page shows up with the pointer, and stays while the row is open.
+                Button(action: open) {
+                    Image(systemName: "arrow.up.forward").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        .frame(width: 24, height: 30).contentShape(Rectangle())
+                }.buttonStyle(RowButton(reach: 2)).help("Open " + row.run.name).accessibilityLabel("Open " + row.run.name)
+                    .opacity(hovered || shown ? 1 : 0)
             }
-            if rows.count > 3 {
-                Text("\(rows.count - 3) more in Experiments").font(.callout).foregroundStyle(.secondary).padding(.leading, 33)
+            if shown {
+                RunDetails(run: row.run, forecast: row.forecast, alive: row.alive, now: now, alerts: alerts, color: tone.color(palette))
+                    .padding(.leading, 35).padding(.trailing, 33).padding(.top, 8).padding(.bottom, 12)
+                    .transition(.opacity)
             }
-        }.padding(.horizontal, 17).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading).benchSurface()
+        }.onHover { hovered = $0 }
+    }
+}
+
+// What a run's estimate rests on: where the run is between its start and its expected finish, and
+// the facts behind that. Overview and Experiments open a run into the same thing.
+struct RunDetails: View {
+    let run: Experiment
+    let forecast: Forecast?
+    let alive: Bool
+    let now: Date
+    let alerts: Bool
+    let color: Color
+    var note = true
+
+    private var facts: [(String, String)] {
+        var list = [("Machine", run.remoteHost ?? (run.pid == nil ? "Reported by the run" : "This Mac"))]
+        if let began = run.startedAt {
+            list.append(("Started", RunForecasts.clock(began, now) + " · " + Forecast.span(now.timeIntervalSince(began)) + " ago"))
+        }
+        if let forecast {
+            list += forecast.details(now: now, alive: alive, alerts: alerts).filter { $0.0 != "Time left" }
+        } else {
+            list.append(("Estimate", "none yet: it needs a planned length and two progress readings"))
+        }
+        return list
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let forecast, let began = run.startedAt, let finish = forecast.finish, finish > began {
+                RunTimeline(began: began, finish: finish, margin: forecast.margin, now: now, color: color)
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .topLeading), count: 3), alignment: .leading, spacing: 9) {
+                ForEach(facts, id: \.0) { fact in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(fact.0).font(.caption).foregroundStyle(.secondary)
+                        Text(fact.1).font(.callout).monospacedDigit().lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            if note, let text = run.note, !text.isEmpty {
+                Text(text).font(.callout).foregroundStyle(.secondary).lineLimit(2)
+            }
+        }
+    }
+}
+
+// Where a run is in time: from its start to its expected finish, with now marked on the way. The
+// pale end is how far either side the finish may fall, from how much the pace has varied.
+private struct RunTimeline: View {
+    let began: Date
+    let finish: Date
+    let margin: Double?
+    let now: Date
+    let color: Color
+
+    var body: some View {
+        let spread: Double = margin.map { $0 >= 60 ? $0 : 0 } ?? 0
+        let whole: Double = max(1, finish.timeIntervalSince(began) + spread)
+        let at: Double = min(1, max(0, now.timeIntervalSince(began) / whole))
+        let early: Double = min(1, max(0, (finish.timeIntervalSince(began) - spread) / whole))
+        let late: Bool = now > finish
+        VStack(spacing: 4) {
+            GeometryReader { box in
+                let wide = box.size.width
+                ZStack(alignment: .leading) {
+                    Capsule().fill(color.opacity(0.14)).frame(height: 4)
+                    if spread > 0 {
+                        // The stretch the finish may fall in.
+                        Capsule().fill(color.opacity(0.3)).frame(width: max(4, wide * (1 - early)), height: 4).offset(x: wide * early)
+                    }
+                    Capsule().fill(color).frame(width: max(4, wide * at), height: 4)
+                    Circle().fill(color).frame(width: 10, height: 10).overlay(Circle().strokeBorder(Color.primary.opacity(0.25), lineWidth: 1))
+                        .offset(x: min(wide - 10, max(0, wide * at - 5)))
+                }.frame(height: 10)
+            }.frame(height: 10)
+            HStack(spacing: 6) {
+                Text("started " + RunForecasts.clock(began, now))
+                Spacer(minLength: 6)
+                Text(late ? "past its estimate" : "now · " + Forecast.span(finish.timeIntervalSince(now)) + " to go")
+                Spacer(minLength: 6)
+                Text("~" + RunForecasts.clock(finish, now) + (spread > 0 ? " ± " + Forecast.span(spread) : ""))
+            }.font(.caption).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
+        }.accessibilityElement(children: .ignore).accessibilityLabel("Timeline")
+            .accessibilityValue("\(Int(at * 100)) percent of the expected time has passed")
     }
 }

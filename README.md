@@ -31,8 +31,10 @@ is built the other way round.
 
 ## What is in it
 
-- A floating desktop card and a dashboard for this Mac and one SSH host at
-  a time, including a Windows PC reached through WSL.
+- A floating desktop pet, a small flame that grows as the nearest run gets
+  on, which opens into a card of live gauges.
+- A dashboard for this Mac and one SSH host at a time, including a Windows
+  PC reached through WSL.
 - A system desktop widget, on macOS 14 and later, with the time left for
   your runs.
 - Experiments: finds training processes and their TensorBoard, W&B, JSONL

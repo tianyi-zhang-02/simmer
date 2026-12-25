@@ -100,10 +100,7 @@ struct CompareRuns:View {
         VStack(alignment:.leading,spacing:12) {
             HStack {
                 Text(runs.count == 1 ? "Experiment" : "Compare experiments").font(.title2.bold())
-                Picker("View",selection:$training) {
-                    Text("Resources").tag(false)
-                    Text("Training").tag(true)
-                }.pickerStyle(.segmented).labelsHidden().frame(width:205)
+                BenchSegments("View",selection:$training,options:[(false,"Resources"),(true,"Training")]).frame(width:205)
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction).buttonStyle(BenchButton())
             }
@@ -117,11 +114,7 @@ struct CompareRuns:View {
                 Text("Time from start").font(.headline)
                 if let cursor { Text("+ " + durationText(cursor)).monospacedDigit().foregroundStyle(.secondary) }
                 Spacer()
-                Picker("Time from start",selection:$limit) {
-                    Text("First 15m").tag(15)
-                    Text("First hour").tag(60)
-                    Text("Full runs").tag(0)
-                }.labelsHidden().pickerStyle(.segmented).frame(width:275)
+                BenchSegments("Time from start",selection:$limit,options:[(15,"First 15m"),(60,"First hour"),(0,"Full runs")]).frame(width:275)
             }
             LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:10) {
                 ForEach(0..<4,id:\.self) { metric in
@@ -133,7 +126,7 @@ struct CompareRuns:View {
                 Text("CPU and GPU accounting differs across platforms. Windows CPU uses all cores. Mac and Linux CPU use one core as 100%.").font(.caption).foregroundStyle(.secondary)
             }
             }
-        }.padding(20).frame(width:868).background(Color(nsColor:.windowBackgroundColor))
+        }.padding(20).frame(width:868).background(Paper())
             .task(id:training ? -1 : limit) {
                 guard !training else { return }
                 cursor = nil

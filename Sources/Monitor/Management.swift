@@ -18,15 +18,16 @@ extension Delegate: UNUserNotificationCenterDelegate, NSWindowDelegate {
             guard original.theme == latest.theme, original.palette == latest.palette,
                   original.remoteHistoryDays == latest.remoteHistoryDays, original.overview == latest.overview,
                   original.runLine == latest.runLine, original.widgetRuns == latest.widgetRuns,
-                  original.menuBarRun == latest.menuBarRun else {
+                  original.menuBarRun == latest.menuBarRun, original.widgetStyle == latest.widgetStyle else {
                 throw ResourceError("Settings changed in widget.json. Reopen Settings to load the latest values.")
             }
             var data = try Config.updatingAppearance(current,theme:edited.theme,palette:edited.palette,remoteHistoryDays:edited.remoteHistoryDays)
             // Display keys are written only when they change, so an untouched file keeps following the defaults.
             if edited.overview != latest.overview || edited.runLine != latest.runLine
-                || edited.widgetRuns != latest.widgetRuns || edited.menuBarRun != latest.menuBarRun {
+                || edited.widgetRuns != latest.widgetRuns || edited.menuBarRun != latest.menuBarRun
+                || edited.widgetStyle != latest.widgetStyle {
                 data = try Config.updatingDisplay(data,overview:edited.overview,runLine:edited.runLine,
-                                                  widgetRuns:edited.widgetRuns,menuBarRun:edited.menuBarRun)
+                                                  widgetRuns:edited.widgetRuns,menuBarRun:edited.menuBarRun,widgetStyle:edited.widgetStyle)
             }
             try data.write(to:self.file,options:.atomic)
             self.reload()

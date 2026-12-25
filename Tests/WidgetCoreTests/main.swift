@@ -34,15 +34,15 @@ for invalid in [#"{"rings":["swap"]}"#, #"{"foo":true}"#, #"{"appCount":0}"#,
 }
 // Files written before the display options existed keep working and get the defaults.
 precondition(custom.overview == [.runs,.machines,.history,.activity] && custom.runLine == [.progress,.left,.finish])
-precondition(custom.widgetRuns == 1 && custom.menuBarRun)
-let shown = try Config.parse(Config.updatingDisplay(applied,overview:[.machines,.runs],runLine:[.left,.finish],widgetRuns:2,menuBarRun:false))
-precondition(shown.overview == [.machines,.runs] && shown.runLine == [.left,.finish] && shown.widgetRuns == 2 && !shown.menuBarRun)
+precondition(custom.widgetRuns == 1 && custom.menuBarRun && custom.widgetStyle == .pet)
+let shown = try Config.parse(Config.updatingDisplay(applied,overview:[.machines,.runs],runLine:[.left,.finish],widgetRuns:2,menuBarRun:false,widgetStyle:.card))
+precondition(shown.overview == [.machines,.runs] && shown.runLine == [.left,.finish] && shown.widgetRuns == 2 && !shown.menuBarRun && shown.widgetStyle == .card)
 precondition(shown.scale == 1.3 && shown.appCount == 6 && shown.palette == colors && shown.theme == .dark)
 for invalid in [#"{"overview":[]}"#, #"{"overview":["runs","runs"]}"#, #"{"overview":["charts"]}"#, #"{"runLine":[]}"#,
-                #"{"runLine":["speed"]}"#, #"{"widgetRuns":4}"#, #"{"menuBarRun":"yes"}"#] {
+                #"{"runLine":["speed"]}"#, #"{"widgetRuns":4}"#, #"{"menuBarRun":"yes"}"#, #"{"widgetStyle":"dog"}"#] {
     precondition((try? Config.parse(Data(invalid.utf8))) == nil)
 }
-precondition((try? Config.updatingDisplay(applied,overview:[],runLine:[.left],widgetRuns:1,menuBarRun:true)) == nil)
+precondition((try? Config.updatingDisplay(applied,overview:[],runLine:[.left],widgetRuns:1,menuBarRun:true,widgetStyle:.pet)) == nil)
 print("Display options: defaults for older files, preservation and validation passed")
 do {
     // The desktop widget reads what the app wrote, and is asked to redraw only for a change worth seeing.
