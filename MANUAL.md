@@ -17,10 +17,11 @@ the overview or remote details. Drag the card to move it.
 On a remote machine the rings show the first GPU and its VRAM usage.
 The summary shows CPU and RAM, followed by process memory. Missing readings
 show a dash. The widget and dashboard share a single polling loop.
-Overview shows CPU, memory, GPU and swap. Select an app in the history
-picker to inspect its CPU and memory, including after it exits. Hover to
-read a point. Applications groups processes by bundle. Select a row for
-history and actions. Processes lists visible tasks by PID. Show App and
+This Mac's Summary shows CPU, memory, GPU and swap. Select an app in the
+history picker to inspect its CPU and memory, including after it exits.
+Hover to read a point. Its Applications tab groups processes by bundle.
+Select a row for history and actions. Its Processes tab lists visible tasks
+by PID. Show App and
 Quit App apply to a regular parent application, never an individual helper.
 Quit App requires confirmation and sends a normal quit request.
 
@@ -85,8 +86,9 @@ For example, show a dark two-ring panel without the list or summary.
 Settings → Display edits the last four keys without touching the file by
 hand. Nothing there changes what Bench records.
 
-Overview is a column of blocks: running experiments, the two machines, the
-history chart and activity. Tick the ones you want and move them with the
+Overview is a column of blocks: running experiments, the machines, the
+history chart and activity. With no remote machine connected, its place is
+a short card that offers to connect one. The chart opens on the GPU. Tick the ones you want and move them with the
 arrows. The page scrolls when they do not all fit. The first block opens
 with one sentence: how many runs there are, when the next one finishes,
 and whether any is unconfirmed. With nothing running it names the last run
@@ -115,8 +117,19 @@ such as 56m. A question mark after it means the run is not confirmed.
 Hover for the full line. The desktop card lists up to three runs the same
 way.
 
-Command-1 to Command-6 switch pages in sidebar order. Command-comma opens
-Settings.
+The sidebar has three groups. Runs holds Overview and Experiments. Library
+holds Models and Storage, which are what is on disk. Machines holds This
+Mac and the SSH hosts, and everything about one machine is on that
+machine's page: This Mac has the tabs Summary, Applications and Processes.
+
+Every page is laid out the same way. Beside the title is the page's one
+main action, where it has one: Add run on Experiments, Download on Models,
+Add Folder on Storage. The row under it has what narrows the page on the
+left (a machine, a tab, a filter) and the lesser actions on the right.
+
+Command-1 to Command-5 go to Overview, Experiments, Models, Storage and
+This Mac, in sidebar order. Command-6 goes to the connected machine when
+there is one. Command-comma opens Settings.
 
 One color means one state everywhere. The accent color is a run Bench can
 see running. Orange is a run nothing confirms right now. Yellow is a run
@@ -156,6 +169,39 @@ behind it, then swings back when you let go.
   small and smoking.
 - When contact with the host is lost it burns pale and looks around.
 - With nothing running it sinks to an ember and sleeps.
+
+While a run is followed, the color of the fire is the load of the machine
+that run is on. The colors are those of real flames. A fire burns red,
+then amber, blue and white as it gets hotter, and that ladder is the GPU.
+Green and violet are what something else in a flame turns it.
+
+| Fire | The machine under the run |
+| --- | --- |
+| Red | The GPU is hardly used: under 10%, with the processor quiet too. A run that should be training and burns red is worth a look. |
+| Amber | An ordinary load, or nothing could be read. |
+| Blue | The GPU is busy: 75% or more. |
+| White | Flat out: the GPU at 97% or more and its memory at 92% or more. It shows it too: a second, taller fire streams up around it, streaks of light rise through it, it trembles a little and sets its brow, for as long as the machine stays there. |
+| Green | The processor is doing the work, at 70% or more, while the GPU waits under 30%. Often a data loader that cannot keep up. |
+| Violet | Memory is nearly full, at 92% or more. On a GPU box that is the GPU's memory, on a Mac the machine's. |
+
+The fire does not change color at every reading. Readings are averaged
+over about twenty seconds, leaving a color takes a clearly different load
+than entering it did (blue is entered at 75% and left under 60%), another
+color has to be called for steadily for twelve seconds, and two changes are
+at least thirty seconds apart. A load that sits on a threshold or spikes
+for a moment therefore leaves the fire as it is. A change itself takes
+about two seconds: the fire flares, pales, and settles into the new color.
+A machine that cannot be read keeps the color it had. The small fire at
+the top of Overview burns the same color, with the reason beside it, such
+as "GPU busy at 92%".
+
+With little to do it plays. When the busier of the GPU and the processor
+is under 30%, a small flame hops out of it every few seconds, sometimes
+two. It lands beside the chip, hops round the front of it to the other
+side and leaps back in, and the pet watches it go. The game stops above
+45%, and at once when you touch the pet, carry it or bring the pointer
+close. Reduce Motion leaves the game and the streaming fire out and keeps
+the colors.
 
 Settings → Display switches the floating widget between Pet and Card, or
 set `widgetStyle` to `pet` or `card`. With Reduce Motion on the pet holds
@@ -233,7 +279,10 @@ without changing system preferences.
 ## Resources
 
 Open Experiments in the sidebar to track local jobs or inspect agent reports.
-Select a PID in Processes and choose Track Run to prefill it. Local process
+Add run, beside the title, holds the ways a run gets there: Track a process,
+Import logs, W&B Cloud, and Copy CLI path for a run or an agent that reports
+by itself. Select a PID in This Mac → Processes and choose Track Run to
+prefill it. Local process
 usage is sampled while the dashboard is active. Reported progress is
 provided by the submitting agent. Only explicitly tracked jobs are listed.
 
@@ -277,9 +326,12 @@ persists across launches to avoid repeat notifications.
 ### Expected finish
 
 Overview and the widget summarize progress. The widget picks the nearest
-expected finish across tracked runs. In Experiments, click the estimate for
-its basis, last reading and pace variation. It opens into the same bar and
-facts as a run's line on Overview. A step or epoch budget and two
+expected finish across tracked runs. Experiments lists every run on one
+line: its name, how far it has got or how it ended, and when its record
+last changed. Click a line for its basis, last reading and pace variation,
+the same bar and facts as on Overview, with the run's note, where it comes
+from, and its actions: training curves, resource history, the W&B link,
+reveal, pause. A step or epoch budget and two
 timed progress readings give an ETA. Bench can also use the percentage
 reported by a launcher. Early stopping, evaluation and stalled logs may
 change the result. A full progress bar alone never confirms success.
@@ -338,7 +390,7 @@ to the plot edges when its neighboring points lie outside the zoom.
 
 ### Training logs and step alignment
 
-Use Experiments → Import logs to add past runs without a PID. For an existing
+Use Experiments → Add run → Import logs to add past runs without a PID. For an existing
 run, open Training and use the link button to select a file or output folder.
 A tracked local output folder is discovered automatically. For remote logs,
 choose the saved SSH host and enter an absolute Linux or Windows drive path.
@@ -361,7 +413,7 @@ distinct steps. Checkpoints are never loaded.
 
 ### Automatic training log discovery
 
-Experiments → Auto-discover is on by default. About every 45 seconds,
+Experiments → Find runs automatically is on by default. About every 45 seconds,
 Bench checks local Python and training runtimes and the current SSH host
 when that host is polling. It uses the sampled process list (up to 64
 candidates per scan). Windows requires WSL interop and an absolute output
@@ -375,8 +427,8 @@ The scanner checks launch arguments on the source machine. It returns
 candidate indexes and paths, never full commands or environment variables.
 
 Only a unique match with readable stepped metrics gets registered.
-A shared path, multiple files or unreadable metrics may require Track Run
-and a manual log link. Automatic refresh respects existing links.
+A shared path, multiple files or unreadable metrics may require Add run →
+Track a process and a manual log link. Automatic refresh respects existing links.
 Turning discovery off stops new scans and leaves tracked runs intact.
 Very short jobs may finish between scans. Log rotation may require relinking.
 
@@ -389,7 +441,7 @@ Only recognized metric names are graphed. Custom tags, media and histograms are 
 
 ### W&B Cloud
 
-Open Experiments → W&B Cloud. Bench checks the local W&B Cloud login
+Open Experiments → Add run → W&B Cloud. Bench checks the local W&B Cloud login
 when you open the sheet. It can use WANDB_API_KEY inherited by the app
 for the cloud host or the exact api.wandb.ai record written by wandb
 login in NETRC, ~/.netrc or ~/_netrc. A Finder launch may not inherit
@@ -453,7 +505,8 @@ with --connect SSH_ALIAS --cache-wandb-projects N. This uses the WSL
 login, checks the number of visible projects before selecting them all
 and remembers their paths. Only use it when every visible project is
 intended. A pending download survives relaunches and retries every minute
-while Bench runs. Cancel it in Experiments → W&B Cloud.
+while Bench runs. While a download is running or waiting, Experiments shows
+it beside the Find runs automatically switch. Cancel it there or in Add run → W&B Cloud.
 
 The list groups exact entity/project/run_id matches without rewriting
 individual process histories. The reader uses W&B RunRecord fields or
@@ -506,8 +559,7 @@ A failed Windows
 query leaves a gap without relabeling Linux readings as Windows.
 No WSL settings are changed.
 
-The sidebar separates the overview, detailed This Mac history, experiments,
-models, storage, apps, processes and SSH hosts. Machine selectors list saved hosts only. Use Add Remote to search for an
+The sidebar lists This Mac and the SSH hosts under Machines. Machine selectors list saved hosts only. Use Add Remote to search for an
 existing literal SSH alias. The CLI hosts command still lists configured aliases. The last selection is remembered. Disconnect
 stops polling. One selected machine refreshes every 15 seconds while the
 dashboard is visible or the widget displays that remote. Use Events to opt into background monitoring for the selected host for this session. 

@@ -59,6 +59,11 @@ comes with a migration.
 - A dropped connection, a missing reading and a full progress bar are not
   evidence that a run ended. Only a process exit or an explicit report is.
 - Missing data is different from zero. Charts leave gaps.
+- The pet's fire takes its color from the load, and it must not flicker
+  between colors. `WidgetCore/Flame.swift` holds the choice: smoothing, a
+  wider margin to leave a color than to enter it, a settling time and a
+  least time between changes. Change a threshold there and in its tests
+  together. `Monitor/PetArt.swift` only draws what it is told to burn.
 - Keep estimates and confirmed endings apart.
   `WidgetCore/Forecast.swift` holds the pace estimate and the plan for
   notices. `Monitor/RunForecasts.swift` refreshes logs and schedules the
@@ -76,8 +81,28 @@ comes with a migration.
   `Motion.swift` is for values that change about once a minute.
 - Use the app's own controls where the system's would bring its blue:
   `BenchMenu` for a menu, `BenchSegments` for a short choice, `BenchSwitch`
-  for a switch, `RowButton` for a line that can be clicked. Gold marks the selected place in the
-  sidebar and nothing else. Green, amber and red are for states.
+  for a switch, `PageTabs` for the parts of a page, `RowButton` for a line
+  that can be clicked.
+- A page has one main action beside its title, or none. Under the title is
+  one row: what narrows the page on the left, lesser actions on the right.
+  What is about one machine goes on that machine's page, not in the sidebar.
+- Both appearances are flat and nearly neutral, with no outlines drawn in
+  ink and no hard shadows, and every part of the window is told from the
+  next by its ground: the sidebar is the darkest, the bar with the page's
+  title the lightest with a line under it, the page between them, and a
+  sheet lies on the page with a hairline edge and the faintest shadow.
+  Inside a sheet, `SheetRule` sets its heading off from what is under it,
+  and a list has a row that names its columns. Nothing on a page should
+  read as the first line of the thing below it. The fire's color appears
+  once, on the symbol of the selected place in the sidebar. Green, amber
+  and red are for states.
+- What a page shows has to be understood without the manual. Name a
+  control by what it does ("Find runs automatically"), give a column a
+  heading, and leave a status out while it has nothing to say.
+- A list of things is one line for each, all the same height, with columns
+  that line up. What else there is to say about a thing, and what can be
+  done with it, opens under its line. Runs, models and folders work this
+  way.
 
 ## Comparing runs
 
@@ -143,10 +168,12 @@ model's details in the Library.
 moments of one flame, to `.build/pet-light.png` and `.build/pet-dark.png`.
 It also writes `.build/pet-motion.gif`: eleven seconds of the pet being
 visited by a scripted pointer, touched and carried, beside another going
-through its moods. `.build/pet-play.gif` is the pet being teased: blown on,
-stroked, and poked until it turns its back. Both run the same momentum as
-the desktop does, but a real drag, a real click and a real sweep of the
-pointer still have to be tried on the desktop.
+through its moods. `.build/pet-fuel.gif` is the fire going through every
+color it burns, with the change from each to the next. `.build/pet-play.gif`
+is the pet being teased: blown on, stroked, and poked until it turns its
+back. All three run the same momentum as the desktop does, but a real drag,
+a real click and a real sweep of the pointer still have to be tried on the
+desktop, and so does the fire's color under a real load.
 Fixtures show layout. They do not prove that real logs can be read.
 
 A copy of the app built somewhere else carries the desktop widget too, and

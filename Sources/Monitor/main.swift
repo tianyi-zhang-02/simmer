@@ -227,6 +227,25 @@ final class Panel: NSPanel {
         // The flame flickers with the GPU of the machine the nearest run is on.
         let load:Double? = rows.first?.run.remoteHost != nil
             ? (remote.live ? remote.displayed?.gpus.first?.utilization.map { Double($0)/100 } : nil) : snapshot.values[.gpu]
+        // What it burns follows the same machine: all of its load, steadied before it shows.
+        if let run = rows.first?.run {
+            var reading = Workload()
+            if let host = run.remoteHost {
+                // Only the selected host is read, and a reading older than a minute is no reading.
+                if host == remote.selected, remote.available, let machine = run.windows ? remote.snapshot?.windowsSnapshot : remote.snapshot {
+                    let cards = machine.gpus
+                    reading.gpu = cards.compactMap(\.utilization).max().map { Double($0)/100 }
+                    reading.memory = cards.compactMap { card -> Double? in
+                        guard let used = card.used, let total = card.total, total > 0 else { return nil }
+                        return Double(used)/Double(total)
+                    }.max()
+                    reading.cpu = machine.cpu.map { $0/100 }
+                }
+            } else {
+                reading = Workload(gpu:snapshot.values[.gpu],cpu:snapshot.values[.cpu],memory:snapshot.values[.memory])
+            }
+            PetFire.shared.read(reading,machine:run.remoteHost ?? "")
+        }
         let pet = PetView(rows:rows,finale:RunForecasts.shared.finale,last:RunForecasts.shared.latest(remote),activity:load,
                           colors:config.palette,fields:config.runLine,frame:{ [weak self] in self?.window.frame ?? .zero },
                           dismiss:{ RunForecasts.shared.finale = nil })

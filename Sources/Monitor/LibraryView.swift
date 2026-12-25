@@ -185,7 +185,8 @@ struct LibraryView: View {
                 Text("STATE").frame(width: 115, alignment: .leading)
                 heading("SIZE",size:true).frame(width: 93, alignment: .trailing)
                 Color.clear.frame(width: 28,height: 1)
-            }.font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal,12)
+            }.font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal,12).padding(.top,3)
+            SheetRule(margin:10)
             let rows = matching
             // The check opens the entry that has something to say, so its details are on the picture.
             let featured = Self.checksDetails ? (rows.first { !$0.missing.isEmpty } ?? rows.first)?.id : nil

@@ -8,6 +8,7 @@ struct RunsPanel: View {
     @ObservedObject var model: MonitorModel
     @ObservedObject var remote: Connections
     @ObservedObject private var forecasts = RunForecasts.shared
+    @ObservedObject private var fire = PetFire.shared
     @Environment(\.benchPalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var systemReduced
     @State private var opened: String?
@@ -26,7 +27,8 @@ struct RunsPanel: View {
             HStack(spacing: 10) {
                 // The pet heads its own runs, in the mood it is in on the desktop.
                 Color.clear.frame(width: 23, height: 20).overlay(alignment: .bottom) {
-                    PetMark(mood: PetView.mood(rows, forecasts.finale, now: now), level: PetView.level(rows, forecasts.finale, now: now)).offset(y: 3)
+                    let mood = PetView.mood(rows, forecasts.finale, now: now)
+                    PetMark(mood: mood, level: PetView.level(rows, forecasts.finale, now: now), fuel: PetFire.burning(fire.fuel, mood)).offset(y: 3)
                 }
                 Text(headline.text).font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(headline.warning ? Color.orange : Color.primary).lineLimit(1)
@@ -35,8 +37,15 @@ struct RunsPanel: View {
                         .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 }
                 Spacer(minLength: 8)
+                // Why the fire has the color it has, where there is room to say it.
+                if !rows.isEmpty, let reason = fire.reason {
+                    Text(reason).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                        .help("The pet's fire takes its color from the load of the machine under the nearest run")
+                }
                 Button(rows.isEmpty ? "Track a run…" : "All experiments") { open(nil) }.buttonStyle(BenchButton(quiet: true))
             }
+            // The sentence is the heading. The runs under it are set off by a line.
+            if !rows.isEmpty { SheetRule().padding(.top, 3).padding(.bottom, 2) }
             ForEach(rows.prefix(3)) { row in
                 RunRow(row: row, now: now, status: remote.status(row.run), fields: model.appearance.runLine, alerts: model.notifications,
                        shown: opened == row.id || (checkDetails && opened == nil && row.id == rows.first?.id),
@@ -48,7 +57,7 @@ struct RunsPanel: View {
             if rows.count > 3 {
                 Text("\(rows.count - 3) more in Experiments").font(.callout).foregroundStyle(.secondary).padding(.leading, 33)
             }
-        }.padding(.horizontal, 17).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading).benchSurface(bold: true)
+        }.padding(.horizontal, 17).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading).benchSurface()
     }
 }
 
@@ -75,8 +84,11 @@ private struct RunRow: View {
                         Circle().fill(tone.color(palette)).frame(width: 8, height: 8).frame(width: 23)
                         Text(row.run.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
                             .frame(width: 210, alignment: .leading).padding(.leading, -2)
-                        StateBar(value: row.forecast?.fraction ?? 0, tone: tone).frame(width: 130)
-                        Text(row.forecast?.line(now: now, alive: row.alive, fields: fields, compact: true) ?? "no estimate yet")
+                        // Without an estimate, the progress the run reported is still shown.
+                        let reported: Double? = row.run.progress.map { Double($0) / 100 }
+                        StateBar(value: row.forecast?.fraction ?? reported ?? 0, tone: tone).frame(width: 130)
+                        Text(row.forecast?.line(now: now, alive: row.alive, fields: fields, compact: true)
+                             ?? (row.run.progress.map { "\($0)% · " } ?? "") + "no estimate yet")
                             .monospacedDigit().lineLimit(1)
                             .foregroundStyle(tone == .waiting ? Color.secondary : tone == .unconfirmed ? Color.orange : Color.primary)
                         Spacer(minLength: 6)
@@ -113,13 +125,20 @@ struct RunDetails: View {
     let alerts: Bool
     let color: Color
     var note = true
+    var ended = false     // it is over: when it ended and how long it took, and no estimate
 
     private var facts: [(String, String)] {
         var list = [("Machine", run.remoteHost ?? (run.pid == nil ? "Reported by the run" : "This Mac"))]
         if let began = run.startedAt {
             list.append(("Started", RunForecasts.clock(began, now) + " · " + Forecast.span(now.timeIntervalSince(began)) + " ago"))
         }
-        if let forecast {
+        if ended {
+            if let over = run.finishedAt {
+                list.append(("Ended", RunForecasts.clock(over, now) + " · " + Forecast.span(now.timeIntervalSince(over)) + " ago"))
+                if let began = run.startedAt, over > began { list.append(("Took", Forecast.span(over.timeIntervalSince(began)))) }
+            }
+            if let progress = run.progress { list.append(("Progress", "\(progress)% when it ended")) }
+        } else if let forecast {
             list += forecast.details(now: now, alive: alive, alerts: alerts).filter { $0.0 != "Time left" }
         } else {
             list.append(("Estimate", "none yet: it needs a planned length and two progress readings"))

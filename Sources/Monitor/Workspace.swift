@@ -185,15 +185,14 @@ private struct SidebarRow: View {
     var body: some View {
         Button(action:action) {
             HStack(spacing:11) {
-                // By day the selected row sits on gold, so its ink is the dark one. By night only its
-                // symbol is gold.
+                // The selected row's symbol is the one thing in the fire's color.
                 let look = Hearth(scheme)
                 Image(systemName:symbol)
                     .font(.system(size:14,weight:active ? .semibold : .medium))
-                    .foregroundStyle(active ? (look.flat ? look.gold : Hearth.coal) : Color.primary.opacity(hovered ? 0.92 : 0.65))
+                    .foregroundStyle(active ? look.gold : Color.primary.opacity(hovered ? 0.92 : 0.65))
                     .frame(width:18)
                 Text(title).font(.system(size:13,weight:active ? .semibold : .regular))
-                    .foregroundStyle(active && !look.flat ? Hearth.coal : Color.primary)
+                    .foregroundStyle(Color.primary)
                     .lineLimit(1).truncationMode(.middle)
                 Spacer(minLength:0)
                 if let status {
@@ -251,15 +250,16 @@ struct Sidebar: View {
                 Image(nsImage:Brand.face).resizable().interpolation(.high).frame(width:39,height:39)
                 Text("Bench").font(.system(size:21,weight:.bold,design:.serif))
             }.padding(.leading,6).padding(.bottom,18)
-            heading("WORKSPACE")
+            // Three groups by what one comes here to do: follow runs, look after what is on disk,
+            // and look at a machine. What belongs to one machine is on that machine's page.
+            heading("RUNS")
             link("Overview","house",0)
             link("Experiments","flask",3,0)
+            heading("LIBRARY").padding(.top,18)
             link("Models","cube",3,1)
             link("Storage","externaldrive",3,2)
-            link("Applications","square.grid.2x2",1)
-            link("Processes","waveform.path.ecg",2)
             heading("MACHINES").padding(.top,18)
-            link("This Mac","laptopcomputer",4)
+            SidebarRow(title:"This Mac",symbol:"laptopcomputer",active:[1,2,4].contains(model.page)) { navigate(4,0) }
             ForEach(hosts,id:\.self) { host in
                 let current = remote.selected == host
                 SidebarRow(title:host,symbol:"server.rack",active:current && model.page == 5,
@@ -302,9 +302,7 @@ struct Sidebar: View {
                 if let anchor {
                     let rect = proxy[anchor]
                     let look = Hearth(scheme), shape = RoundedRectangle(cornerRadius:10,style:.continuous)
-                    shape.fill(look.flat ? Color.white.opacity(0.075) : look.gold)
-                        .overlay(shape.strokeBorder(look.line,lineWidth:1.5).opacity(look.flat ? 0 : 1))
-                        .background(shape.fill(look.line).offset(y:2).opacity(look.flat ? 0 : 1))
+                    shape.fill(look.pick)
                         .frame(width:rect.width,height:rect.height)
                         .offset(x:rect.minX,y:rect.minY)
                         .animation(reduced || checkReducedMotion ? nil : .benchNavigation,value:rect.minY)
@@ -313,11 +311,12 @@ struct Sidebar: View {
         }
         .padding(.horizontal,12).padding(.vertical,20).frame(width:192)
             .background(Hearth(scheme).side)
-            // Command-1 to Command-6 follow the sidebar from top to bottom.
+            // Command-1 to Command-6 follow the sidebar from top to bottom. The sixth is the
+            // connected machine, when there is one.
             .background {
-                let pages = [(0,0),(3,0),(3,1),(3,2),(1,0),(2,0)]
+                let pages = [(0,0),(3,0),(3,1),(3,2),(4,0),(5,0)]
                 ForEach(pages.indices,id:\.self) { i in
-                    Button("") { navigate(pages[i].0,pages[i].1) }
+                    Button("") { if pages[i].0 != 5 || !remote.selected.isEmpty { navigate(pages[i].0,pages[i].1) } }
                         .keyboardShortcut(KeyEquivalent(Character(String(i+1))),modifiers:.command)
                 }.opacity(0).accessibilityHidden(true)
             }
@@ -390,8 +389,9 @@ private struct DeviceTile: View {
                             .offset(x:hovered && !reduced && !checkReducedMotion ? 2 : 0)
                     }
                     Text(detail).font(.callout).foregroundStyle(.secondary).padding(.top,4).lineLimit(1)
-                }.padding([.horizontal,.top],16).padding(.bottom,chart == nil ? 0 : 5).frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+                }.padding([.horizontal,.top],16).padding(.bottom,11).frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
             }.buttonStyle(.plain)
+            SheetRule(margin:0)
             if let chart {
                 HStack(spacing:18) {
                     ForEach(0..<3,id:\.self) { index in
@@ -399,7 +399,7 @@ private struct DeviceTile: View {
                             .buttonStyle(RowButton(reach:7)).help("Show " + names[index] + " in the chart")
                             .accessibilityLabel(names[index]).accessibilityAddTraits(charted == index ? .isSelected : [])
                     }
-                }.padding(.horizontal,16)
+                }.padding(.horizontal,16).padding(.top,5)
             }
             Button(action:open) {
                 VStack(alignment:.leading,spacing:0) {
@@ -409,8 +409,8 @@ private struct DeviceTile: View {
             }.buttonStyle(.plain)
         }
         // By night the tile carries no tint of its own until the pointer is on it.
-        .background(LinearGradient(colors:[color.opacity(hovered ? 0.1 : Hearth(scheme).flat ? 0 : 0.04),.clear],startPoint:.topLeading,endPoint:.bottomTrailing))
-        .benchSurface(bold:true).onHover { hovered = $0 }
+        .background(LinearGradient(colors:[color.opacity(hovered ? 0.1 : 0),.clear],startPoint:.topLeading,endPoint:.bottomTrailing))
+        .benchSurface().onHover { hovered = $0 }
         .animation(reduced || checkReducedMotion ? nil : .easeOut(duration:0.14),value:hovered)
     }
 }
@@ -476,6 +476,7 @@ private struct ActivitySummary:View {
                 chip("Transfers  \(queue.count)",2)
                 chip("Apps",3)
             }
+            SheetRule().padding(.top,3)
             if let error = remote.registryError { Text(error).font(.caption).foregroundStyle(.orange) }
             ScrollView {
                 VStack(spacing:2) {
@@ -513,7 +514,7 @@ private struct ActivitySummary:View {
                     }
                 }
             }.frame(height:97).padding(.horizontal,-7)   // a row's light under the pointer reaches past its text
-        }.padding(.horizontal,17).padding(.vertical,13).benchSurface(bold:true)
+        }.padding(.horizontal,17).padding(.vertical,13).benchSurface()
     }
 }
 
@@ -523,7 +524,8 @@ struct WorkspaceOverview:View {
     @ObservedObject var remote:Connections
     @Environment(\.benchPalette) private var palette
     // The tiles list CPU, memory and GPU. The chart lists memory first.
-    private static let tabs = [1,0,2]
+    // A tile shows CPU, memory and GPU. These are their places among the chart's tabs.
+    private static let tabs = [2,3,0]
     private var charted:Int? { model.appearance.overview.contains(.history) ? Self.tabs.firstIndex(of:model.historyMetric) : nil }
     private var chart:((Int)->Void)? {
         guard model.appearance.overview.contains(.history) else { return nil }
@@ -537,7 +539,7 @@ struct WorkspaceOverview:View {
         let values = [Metric.cpu,.memory,.gpu].map { metric in model.sample.values[metric].map { $0*100 } }
         let memory = model.sample.values[.memory].map { String(format:"%.1f GiB",$0*Double(installed)/1073741824) } ?? "—"
         return DeviceTile(title:"This Mac",symbol:"laptopcomputer",detail:"\(cores) cores  ·  \(ram) memory",
-                          state:model.issues.first?.label ?? "Local",warning:!model.issues.isEmpty,color:palette.local,
+                          state:model.issues.first?.label ?? "Details",warning:!model.issues.isEmpty,color:palette.local,
                           readings:values,footer:"RAM  \(memory) used     ·     Swap  \(model.sample.display(.swap))",
                           charted:charted,chart:chart) { model.page = 4 }
     }
@@ -560,6 +562,20 @@ struct WorkspaceOverview:View {
             if remote.selected.isEmpty { remote.choosing = true } else { model.page = 5 }
         }
     }
+    // With no remote machine there is nothing to read out. Its place is a short invitation, and not
+    // a tile of dashes as wide as the one that has readings.
+    private var connect:some View {
+        Button { remote.choosing = true } label: {
+            VStack(alignment:.leading,spacing:7) {
+                Image(systemName:"server.rack").font(.title3).foregroundStyle(.secondary)
+                Text("No remote machine").font(.system(size:15,weight:.semibold))
+                Text("Connect an SSH host to follow its GPU and the runs on it.").font(.callout).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.leading).fixedSize(horizontal:false,vertical:true)
+                Spacer(minLength:4)
+                Label("Add remote",systemImage:"plus").font(.system(size:12,weight:.semibold))
+            }.padding(9).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading).contentShape(Rectangle())
+        }.buttonStyle(RowButton(reach:0)).padding(7).benchSurface().help("Connect a machine over SSH")
+    }
     // The owner chooses the blocks and their order. The page scrolls when they do not all fit.
     var body:some View {
         let panels = model.appearance.overview
@@ -572,11 +588,12 @@ struct WorkspaceOverview:View {
                     case .machines:
                         HStack(spacing:14) {
                             localTile.enter(model.presentation)
-                            remoteTile.enter(model.presentation,after:0.045)
-                        }
+                            if remote.selected.isEmpty { connect.frame(width:232).enter(model.presentation,after:0.045) }
+                            else { remoteTile.enter(model.presentation,after:0.045) }
+                        }.fixedSize(horizontal:false,vertical:true)
                     case .history:
                         DeviceHistory(points:model.points,remote:remote,metric:$model.historyMetric)
-                            .padding(.horizontal,17).padding(.vertical,12).benchSurface(bold:true)
+                            .padding(.horizontal,17).padding(.vertical,12).benchSurface()
                     case .activity:
                         ActivitySummary(model:model,remote:remote,downloads:model.downloads,openApp:openApp,runsShown:panels.contains(.runs))
                             .frame(height:panels.count == 1 ? 420 : 186).enter(model.presentation,after:0.1)

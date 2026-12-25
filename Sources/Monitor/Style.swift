@@ -115,20 +115,24 @@ struct BenchMenu: View {
     let symbol: String
     let width: CGFloat
     let items: [String]
+    // The page's main action, in the same solid look as a main button.
+    var primary = false
     let select: (Int) -> Void
     @State private var hovered = false
     @Environment(\.accessibilityReduceMotion) private var reduced
 
     var body: some View {
+        let ink = primary ? Color(nsColor:.windowBackgroundColor) : Color.primary
         HStack(spacing:9) {
             Image(systemName:symbol).frame(width:17)
             Text(value).lineLimit(1).truncationMode(.middle)
             Spacer(minLength:0)
-            Image(systemName:"chevron.down").font(.system(size:10,weight:.semibold)).foregroundStyle(.secondary)
+            Image(systemName:"chevron.down").font(.system(size:10,weight:.semibold)).foregroundStyle(primary ? ink.opacity(0.75) : Color.secondary)
         }
-        .font(.system(size:13,weight:.medium)).foregroundStyle(.primary)
+        .font(.system(size:13,weight:.medium)).foregroundStyle(ink)
         .padding(.horizontal,12).frame(width:width,height:34)
-        .background(Color.primary.opacity(hovered ? 0.105 : 0.058),in:RoundedRectangle(cornerRadius:10,style:.continuous))
+        .background(primary ? Color.primary.opacity(hovered ? 0.85 : 1) : Color.primary.opacity(hovered ? 0.105 : 0.058),
+                    in:RoundedRectangle(cornerRadius:10,style:.continuous))
         .accessibilityHidden(true)
         .overlay { MenuHitArea(title:title,value:value,items:items,select:select).frame(width:width,height:34) }
         .onHover { hovered = $0 }
@@ -207,25 +211,32 @@ struct TaskBadge: View {
 // it is plain: near-black with no color of its own, sheets a shade lighter with a hairline round
 // them, and nothing outlined in ink or lifted on a shadow. Gold is kept for the one thing that is
 // selected. Cool colors are kept for readings, so what is data never passes for decoration.
+// The look of the app's own surfaces. Both appearances are flat and nearly without a hue of their
+// own, and every part of the window is told from the next by its ground: the sidebar is the
+// darkest, the bar with the page's title the lightest, the page between them, and a sheet lies on
+// the page with an edge and the faintest shadow. The fire's color appears once, on the symbol of
+// the place one is in, so that what is on the page stays the thing to read.
 struct Hearth {
-    let paper: Color    // behind everything
+    let paper: Color    // the page, behind its sheets
     let sheet: Color    // a card
     let side: Color     // the sidebar
-    let hair: Color     // the quiet edge of a sheet
-    let line: Color     // the inked edge of what is meant to stand out
-    let gold: Color     // what is selected
-    let flat: Bool      // no inked edges and no hard shadows: the dark appearance
-    // Ink that stays dark in both appearances, for text on gold.
-    static let coal = BenchPalette.raw("2A1C16")
+    let head: Color     // the bar with the page's title
+    let hair: Color     // the edge of a sheet, and a line inside one
+    let line: Color     // the edge between two parts of the window
+    let gold: Color     // the mark of what is selected
+    let pick: Color     // the patch behind what is selected
+    let shade: Color    // what a sheet casts on the page
     init(_ scheme:ColorScheme) {
         let dark = scheme == .dark
-        flat = dark
-        paper = BenchPalette.raw(dark ? "161615" : "F8F1E6")
-        sheet = BenchPalette.raw(dark ? "1F1F1D" : "FFFCF6")
-        side = BenchPalette.raw(dark ? "111110" : "EFE3D1")
-        hair = dark ? Color.white.opacity(0.07) : Self.coal.opacity(0.15)
-        line = dark ? Color.white.opacity(0.07) : Self.coal.opacity(0.92)
-        gold = BenchPalette.raw(dark ? "F0B54A" : "FFC234")
+        paper = BenchPalette.raw(dark ? "131312" : "F0EFEB")
+        sheet = BenchPalette.raw(dark ? "222221" : "FFFFFF")
+        side = BenchPalette.raw(dark ? "0C0C0B" : "E4E2DC")
+        head = BenchPalette.raw(dark ? "1A1A19" : "FBFBFA")
+        hair = dark ? Color.white.opacity(0.09) : Color.black.opacity(0.1)
+        line = dark ? Color.white.opacity(0.11) : Color.black.opacity(0.14)
+        gold = BenchPalette.raw(dark ? "F0B54A" : "C9731A")
+        pick = dark ? Color.white.opacity(0.09) : Color.black.opacity(0.075)
+        shade = Color.black.opacity(dark ? 0.3 : 0.06)
     }
 }
 
@@ -235,20 +246,28 @@ struct Paper: View {
     var body: some View { Hearth(scheme).paper }
 }
 
-// A sheet of the interface. Most are quiet: flat, with a thin edge, so tables and charts on them
-// stay the thing to read. The few that head a page are bold: an inked edge and a hard shadow
-// under it, the way a cel sits on its background.
+// A sheet of the interface: flat, with a thin edge, so the tables and charts on it stay the thing
+// to read.
 private struct BenchSurface: ViewModifier {
-    var bold = false
     @Environment(\.colorScheme) private var scheme
     func body(content: Content) -> some View {
         let look = Hearth(scheme)
-        let shape = RoundedRectangle(cornerRadius:16,style:.continuous)
-        let inked = bold && !look.flat
+        let shape = RoundedRectangle(cornerRadius:14,style:.continuous)
         content.background(look.sheet)
             .clipShape(shape)
-            .overlay(shape.strokeBorder(inked ? look.line : look.hair,lineWidth:inked ? 1.5 : 1).allowsHitTesting(false))
-            .background(shape.fill(look.line).offset(y:3).opacity(inked ? 1 : 0))
+            .overlay(shape.strokeBorder(look.hair,lineWidth:1).allowsHitTesting(false))
+            .shadow(color:look.shade,radius:2.5,y:1)
+    }
+}
+
+// The line under the heading of a sheet. It runs from edge to edge of the sheet, whatever the
+// sheet's own margin is, so the heading reads as a heading and not as the first line of what
+// follows it.
+struct SheetRule: View {
+    var margin = 17.0
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        Rectangle().fill(Hearth(scheme).hair).frame(height:1).padding(.horizontal,-margin)
     }
 }
 
@@ -337,5 +356,5 @@ struct BenchSegments<Value: Hashable>: View {
     }
 }
 extension View {
-    func benchSurface(bold:Bool = false) -> some View { modifier(BenchSurface(bold:bold)) }
+    func benchSurface() -> some View { modifier(BenchSurface()) }
 }

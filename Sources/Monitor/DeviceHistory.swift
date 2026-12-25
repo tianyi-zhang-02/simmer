@@ -137,8 +137,9 @@ struct DeviceHistory: View {
     @Binding var metric: Int
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Namespace private var marker
-    private let names = ["Memory","CPU","GPU","VRAM"]
-    private let keys:[KeyPath<DeviceReading,Double?>] = [\.memory,\.cpu,\.gpu,\.vram]
+    // The GPU comes first: it is what a training run is watched for.
+    private let names = ["GPU","VRAM","CPU","Memory"]
+    private let keys:[KeyPath<DeviceReading,Double?>] = [\.gpu,\.vram,\.cpu,\.memory]
     private let ranges = [15,60,1440,10080,43200]
     private let captions = ["15m","1h","24h","7d","30d"]
 
@@ -185,11 +186,12 @@ struct DeviceHistory: View {
         let b = Trace(previous + live,key:keys[metric],start:cutoff,end:now,gap:48)
         VStack(spacing:8) {
             controls
+            SheetRule().padding(.top,1).padding(.bottom,3)
             if !recorder.problem.isEmpty {
                 Text(recorder.problem).font(.caption).foregroundStyle(.orange)
             }
             HistoryReadout(a:a,b:b,start:start,now:now,minutes:minutes,metric:metric,
-                           host:remote.selected + (remote.hasWSL ? (metric >= 2 ? " · Whole GPU" : " · " + remote.scopeName) : ""),online:remote.live,days:recorder.days)
+                           host:remote.selected + (remote.hasWSL ? (metric < 2 ? " · Whole GPU" : " · " + remote.scopeName) : ""),online:remote.live,days:recorder.days)
                 .id("\(minutes)-\(metric)-\(remote.historyHost)")
         }.task(id:historyKey) {
             let key = historyKey
@@ -249,7 +251,7 @@ private struct HistoryReadout: View {
                 TracePlot(a:a,b:b,start:start,end:now,local:palette.local,remote:palette.remote,hover:$hover)
                     .overlay {
                         if a.groups.isEmpty && b.groups.isEmpty {
-                            Text(metric == 3 ? "No remote GPU memory samples" : "No samples in this range")
+                            Text(metric == 1 ? "No remote GPU memory samples" : "No samples in this range")
                                 .font(.callout).foregroundStyle(.secondary).allowsHitTesting(false)
                         }
                     }

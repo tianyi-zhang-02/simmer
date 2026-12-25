@@ -23,6 +23,9 @@ final class MonitorModel: ObservableObject {
     // Which reading Overview's chart shows. The machine tiles can change it.
     @Published var historyMetric = 0
     @Published var comparing = false
+    // What the action beside a page's title asks of that page, which holds the sheet for it.
+    enum PageAction { case trackRun, importLogs, cloud, addFolder }
+    @Published var pageAction: PageAction?
     // The pet opened into the full card.
     @Published var petOpen = false
     var saveAppearance: (Config, Config) throws -> Void = { _,_ in throw ResourceError("Settings are unavailable in preview mode.") }
@@ -256,8 +259,7 @@ struct Dashboard: View {
     private var title: String {
         switch model.page {
         case 0: return "Overview"
-        case 1: return "Applications"
-        case 2: return "Processes"
+        case 1, 2: return "This Mac"
         case 3: return ["Experiments","Models","Storage"][model.resourceTab]
         case 4: return "This Mac"
         default: return remote.selected
@@ -277,10 +279,12 @@ struct Dashboard: View {
                 model.page = page
             }
             // The edge is see-through by night, so it is laid on the paper and not on the bare window.
-            Rectangle().fill(Hearth(scheme).line).background(Hearth(scheme).paper).frame(width:Hearth(scheme).flat ? 1 : 1.5)
-            VStack(spacing: 14) {
+            Rectangle().fill(Hearth(scheme).line).background(Hearth(scheme).paper).frame(width:1)
+            // The page's title has a bar of its own, with a line under it, so it is never read as
+            // the first thing on the page below.
+            VStack(spacing: 0) {
                 HStack(spacing: 15) {
-                    Text(title).font(.system(size: 26, weight: .bold, design: .serif))
+                    Text(title).font(.system(size: 22, weight: .semibold))
                     Spacer()
                     if model.page == 0 || model.page == 5 {
                         if remote.hasWSL { ScopeSwitch(remote:remote) }
@@ -290,9 +294,27 @@ struct Dashboard: View {
                             Task { await remote.fetch() }
                         } label: { Image(systemName: "arrow.clockwise") }.help("Refresh")
                     }
+                    // One main action beside the title, where the page has one.
+                    if model.page == 3 && model.resourceTab == 0 {
+                        // The ways a run gets here are one menu, and so is the tool an agent reports with.
+                        let ways = ["Track a process…","Import logs…","W&B Cloud…","Copy CLI path"]
+                        BenchMenu(title:"Add a run",value:"Add run",symbol:"plus",width:148,items:ways,primary:true) { index in
+                            if index == 3 {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/monitorctl").path, forType: .string)
+                            } else {
+                                model.pageAction = [.trackRun,.importLogs,.cloud][index]
+                            }
+                        }.help("Track a process, import a training log, sync W&B, or copy the path of monitorctl for a run or an agent to report with")
+                    }
                     if model.page == 3 && model.resourceTab == 1 {
                         Button { model.downloads.present() } label: {
                             Label("Download", systemImage: "arrow.down.to.line").font(.body.weight(.medium))
+                        }.buttonStyle(BenchButton(primary:true))
+                    }
+                    if model.page == 3 && model.resourceTab == 2 && model.downloads.machine.isEmpty {
+                        Button { model.pageAction = .addFolder } label: {
+                            Label("Add Folder", systemImage: "folder.badge.plus").font(.body.weight(.medium))
                         }.buttonStyle(BenchButton(primary:true))
                     }
                     EventButton(remote:remote)
@@ -300,7 +322,21 @@ struct Dashboard: View {
                         Image(systemName: model.notifications ? "bell.fill" : "bell")
                     }.help(model.notifications ? "Disable alerts" : "Enable alerts")
                 }.buttonStyle(BenchButton(icon:true)).font(.title3)
+                    .padding(.horizontal, 20).frame(height: 58).background(Hearth(scheme).head)
+                Rectangle().fill(Hearth(scheme).line).frame(height: 1)
+                VStack(spacing: 14) {
                 if !model.notice.isEmpty { Text(model.notice).foregroundStyle(.secondary) }
+                if [1,2,4].contains(model.page) {
+                    // This Mac's own pages: its load, and what is running on it.
+                    HStack {
+                        PageTabs(titles:["Summary","Applications","Processes"],page:Binding(get:{ model.page == 4 ? 0 : model.page },set:{ part in
+                            selection = nil
+                            query = ""
+                            model.page = part == 0 ? 4 : part
+                        }))
+                        Spacer()
+                    }.background(alignment:.bottom) { Divider() }.padding(.top,-10)
+                }
                 switch model.page {
                 case 0: WorkspaceOverview(openApp: { id in
                     query = ""
@@ -313,7 +349,8 @@ struct Dashboard: View {
                 case 5: RemoteDetail(remote: remote)
                 default: tasks.enter("\(model.presentation)-\(model.page)")
                 }
-                if model.page != 3 {
+                // What a machine's readings are made of is said on that machine's pages only.
+                if model.page != 3 && model.page != 0 {
                     Divider()
                     HStack {
                         Text(model.historyError ? "History unavailable" : model.hours == 0 ? "Live only" : "Local history · \(model.hours) h · 1 min samples")
@@ -330,7 +367,8 @@ struct Dashboard: View {
                         }
                     }
                 }
-            }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                }.padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 18).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .background(Hearth(scheme).paper)
         }.frame(minWidth: 950, minHeight: 685).tint(palette.accent)
         .environment(\.benchPalette,palette)
@@ -395,6 +433,8 @@ struct Dashboard: View {
                         .enter(model.presentation, after: Double(index) * 0.06)
                 }
             }
+            // The history is a sheet of its own, as on Overview: its heading, a line, the chart.
+            VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
                 Text("History").font(.headline)
                 BenchMenu(title: "Source", value: historyApp.isEmpty ? "Entire Mac" : (historyApp as NSString).deletingPathExtension,
@@ -407,10 +447,11 @@ struct Dashboard: View {
                 Spacer()
                 RangePills(minutes: $machineMinutes)
             }
+            SheetRule()
             Trend(points: model.points, app: historyApp.isEmpty ? nil : historyApp, presentation: model.presentation,
                   chosen: $machineMetric, range: $machineMinutes).id(historyApp)
+            }.padding(.horizontal, 17).padding(.vertical, 12).benchSurface()
                 .enter(model.presentation, after: 0.12)
-            Divider()
             if model.issues.isEmpty {
                 Label { Text("No active resource alerts").foregroundStyle(.secondary) }
                     icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.sage) }

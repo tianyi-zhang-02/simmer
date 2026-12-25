@@ -136,6 +136,8 @@ extension Delegate {
             guard PetSheet.reel(to:URL(fileURLWithPath:".build/pet-motion.gif"),dark:true,colors:PetView.paper(dark:true)) else { exit(9) }
             // And as long again of it being teased: blown on, stroked, and poked until it turns its back.
             guard PetSheet.reel(to:URL(fileURLWithPath:".build/pet-play.gif"),dark:true,colors:PetView.paper(dark:true),teased:true) else { exit(9) }
+            // And the fire going through everything it burns, with the change from each to the next.
+            guard PetSheet.reel(to:URL(fileURLWithPath:".build/pet-fuel.gif"),dark:true,colors:PetView.paper(dark:true),fueled:true) else { exit(9) }
             print("Pet moods rendered")
         }
         let first = Point(sampler.sample(config, detailed: true))

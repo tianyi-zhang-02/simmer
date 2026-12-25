@@ -5,18 +5,18 @@ private func sizeText(_ value: Int64) -> String {
     ByteCountFormatter.string(fromByteCount: value, countStyle: .decimal)
 }
 
-private struct ModelTabs: View {
+// The parts of one page, as a row of titles with a line under the one that is shown.
+struct PageTabs: View {
+    let titles: [String]
     @Binding var page: Int
-    let local: Bool
     @Namespace private var indicator
     @State private var hovered: Int?
     @Environment(\.accessibilityReduceMotion) private var reduced
-    private let titles = ["Library","Transfers","Servers"]
     private var animated: Bool { !reduced && !checkReducedMotion }
 
     var body: some View {
         HStack(spacing:12) {
-            ForEach(0..<(local ? 3 : 2),id:\.self) { index in
+            ForEach(titles.indices,id:\.self) { index in
                 let selected = page == index
                 Button {
                     if !selected { page = index }
@@ -40,7 +40,7 @@ private struct ModelTabs: View {
             }
         }.fixedSize()
         .animation(animated ? .benchNavigation : nil,value:page)
-        .animation(animated ? .easeOut(duration:0.17) : nil,value:local)
+        .animation(animated ? .easeOut(duration:0.17) : nil,value:titles.count)
         .animation(animated ? .easeOut(duration:0.12) : nil,value:hovered)
     }
 }
@@ -103,7 +103,6 @@ struct ResourcesView: View {
     @State private var reload = 0
     private var local: Bool { downloads.machine.isEmpty }
     @State private var library = ModelLibrary()
-    @State private var free: Int64 = 0
     @State private var drive = ""
     @State private var drives = [Drive]()
     @State private var storageOrder = 0
@@ -169,7 +168,7 @@ struct ResourcesView: View {
                     }
                 }
                 if tab == 1 {
-                    ModelTabs(page:$downloads.page,local:local)
+                    PageTabs(titles:local ? ["Library","Transfers","Servers"] : ["Library","Transfers"],page:$downloads.page)
                 } else if tab == 2 && local {
                     BenchMenu(title:"Drive",value:drives.first { $0.id == drive }?.name ?? "Select drive",
                               symbol:"internaldrive",width:190,items:drives.map(\.name)) { [drives] index in
@@ -194,45 +193,45 @@ struct ResourcesView: View {
                         Button("Clear") { selectedKeys = [] }.buttonStyle(BenchButton(quiet:true))
                     }
                 }
-                Spacer()
-                if tab == 1 && downloads.page == 1 { EmptyView() }
-                else if tab == 0 {
-                    Button { showCloud = true } label: {
-                        Label(cloud.busy ? "Syncing…" : (cloud.pending == nil ? "W&B Cloud" : "W&B waiting"),systemImage:"cloud")
-                    }.help(cloud.message.isEmpty ? "Sync project history" : cloud.message)
-                    Button("Import logs…") { importingLog = true }
-                    Button("Track Run…") { editing = true }
-                } else if !local {
-                    Button { reload += 1 } label: { Label("Refresh",systemImage:"arrow.clockwise") }.buttonStyle(BenchButton(quiet:true))
-                } else if tab == 1 {
-                    Button { Task { await probe() } } label: { Label("Refresh",systemImage:"arrow.clockwise") }.buttonStyle(BenchButton(quiet:true))
-                } else {
-                    Button("Add Folder…") { choose { path in change { $0.folders.append(path) } } }
-                    Button("Rescan") { scan() }.disabled(scanning)
-                }
-            }.buttonStyle(BenchButton())
-            .background(alignment:.bottom) { if tab == 1 { Divider() } }
-            if tab == 0 {
-                HStack(spacing:12) {
-                    Toggle("Auto-discover",isOn:$remote.autoDiscover).toggleStyle(BenchSwitch(small:true))
-                        .help("Match TensorBoard, W&B and training logs to active processes every 45 seconds. Manual links take priority.")
+                Spacer(minLength:8)
+                // What is beside the scope is secondary. The page's main action is beside its title.
+                if tab == 0 {
+                    if cloud.busy || cloud.pending != nil {
+                        Button { showCloud = true } label: { Label(cloud.busy ? "W&B syncing…" : "W&B waiting",systemImage:"cloud") }
+                            .buttonStyle(BenchButton(quiet:true)).help(cloud.message.isEmpty ? "Sync project history" : cloud.message)
+                    }
                     if remote.autoDiscover {
-                        ForEach(remote.selected.isEmpty ? [""] : ["",remote.selected],id:\.self) { host in
-                            Text((host.isEmpty ? "This Mac" : host) + " · " +
-                                 (remote.discovering.contains(host) ? "Scanning…" : remote.discoveryStatus[host] ?? "Waiting for sample"))
-                                .foregroundStyle(.secondary).lineLimit(1)
+                        // What the search is doing shows while it has something to say. Waiting for
+                        // the first reading is not news.
+                        let found = (remote.selected.isEmpty ? [""] : ["",remote.selected]).compactMap { host -> String? in
+                            let name = host.isEmpty ? "This Mac" : host
+                            if remote.discovering.contains(host) { return "Looking on " + name + "…" }
+                            return remote.discoveryStatus[host].map { name + " · " + $0 }
+                        }.joined(separator:"   ")
+                        if !found.isEmpty {
+                            Text(found).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail).layoutPriority(-1).help(found)
                         }
                     }
-                    Spacer(minLength:8)
+                    Toggle("Find runs automatically",isOn:$remote.autoDiscover).toggleStyle(BenchSwitch(small:true)).font(.callout)
+                        .help("Looks for TensorBoard, W&B and training logs of running processes every 45 seconds and adds them here. A link made by hand takes priority.")
                     if !model.notifications {
                         Button("Enable alerts",action:model.toggle).buttonStyle(BenchButton())
                     }
-                    Button("Copy CLI Path") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/monitorctl").path, forType: .string)
-                    }.buttonStyle(BenchButton(quiet:true)).help("Copy the path of monitorctl, the tool a run or an agent reports with")
-                }.font(.callout)
-            }
+                } else if tab == 1 && downloads.page == 1 { EmptyView() }
+                else if !local {
+                    if tab == 1 { Button { model.resourceTab = 2 } label: { Label("Manage storage",systemImage:"internaldrive") }.buttonStyle(BenchButton(quiet:true)) }
+                    Button { reload += 1 } label: { Label("Refresh",systemImage:"arrow.clockwise") }.buttonStyle(BenchButton(quiet:true))
+                } else if tab == 1 {
+                    // How much room there is belongs to Storage. This is the way there.
+                    if downloads.page == 0 {
+                        Button { model.resourceTab = 2 } label: { Label("Manage storage",systemImage:"internaldrive") }.buttonStyle(BenchButton(quiet:true))
+                    }
+                    Button { Task { await probe() } } label: { Label("Refresh",systemImage:"arrow.clockwise") }.buttonStyle(BenchButton(quiet:true))
+                } else {
+                    Button { scan() } label: { Label("Rescan",systemImage:"arrow.clockwise") }.buttonStyle(BenchButton(quiet:true)).disabled(scanning)
+                }
+            }.buttonStyle(BenchButton())
+            .background(alignment:.bottom) { if tab == 1 { Divider() } }
             if !error.isEmpty && (local || tab == 0) { Text(error).foregroundStyle(.orange).textSelection(.enabled) }
             Group {
                 if tab == 1 && downloads.page == 1 {
@@ -256,13 +255,14 @@ struct ResourcesView: View {
                 }
                 }
             }.enter([String(tab),tab == 1 ? String(downloads.page) : "",tab == 0 ? "" : downloads.machine])
-            if tab == 1 {
-                HStack {
-                    if local { Label("Home disk · " + diskSize(free) + " free", systemImage: "internaldrive") }
-                    else { Label(downloads.machine,systemImage:"desktopcomputer") }
-                    Spacer()
-                    Button { model.resourceTab = 2 } label: { Label("Manage storage",systemImage:"internaldrive") }.buttonStyle(BenchButton(quiet:true))
-                }.foregroundStyle(.secondary)
+        }.onReceive(model.$pageAction.compactMap { $0 }) { action in
+            // The action beside the page's title lands here, where the sheets are.
+            model.pageAction = nil
+            switch action {
+            case .trackRun: editing = true
+            case .importLogs: importingLog = true
+            case .cloud: showCloud = true
+            case .addFolder: choose { path in change { $0.folders.append(path) } }
             }
         }.task(id: model.active) {
             guard model.active else { return }
@@ -358,6 +358,124 @@ struct ResourcesView: View {
         } message: { run in Text("\(run.name) · PID \(run.pid ?? 0). Only this process will be affected. Pausing may hold memory and locks.") }
     }
 
+    // One run on one line: what it is, how far it has got or how it ended, and when it last
+    // changed. The line opens, as a run's line does on Overview.
+    private func runRow(_ run: Experiment) -> some View {
+        let now = Date()
+        let status = remote.status(run), going = active(run)
+        let forecast = going ? forecasts.estimates[run.historyKey] : nil
+        let alive = RunForecasts.alive(run,remote,now)
+        let tone: RunTone = forecast == nil ? .live : RunTone(forecast,alive:alive,now:now)
+        let open = forecastDetail == run.historyKey
+        let marked = selectedKeys.contains(run.historyKey)
+        let dot: Color = status == "failed" ? Color(red:0.78,green:0.27,blue:0.27) : status == "completed" ? Color.sage
+            : going ? tone.color(palette) : Color.secondary.opacity(0.55)
+        var said = [String]()
+        if going {
+            if let forecast { said.append(forecast.line(now:now,alive:alive,fields:model.appearance.runLine,compact:true)) }
+            else {
+                if let progress = run.progress { said.append("\(progress)%") }
+                said.append("no estimate yet")
+            }
+        } else {
+            if let began = run.startedAt, let ended = run.finishedAt, ended > began { said.append("took " + Forecast.span(ended.timeIntervalSince(began))) }
+            if status != "completed", let progress = run.progress { said.append("stopped at \(progress)%") }
+            if status == "failed", let note = run.note { said.append(note) }
+        }
+        let fraction: Double? = going ? forecast?.fraction ?? run.progress.map { Double($0)/100 } : nil
+        return VStack(alignment:.leading,spacing:0) {
+            HStack(spacing:8) {
+                Button {
+                    if !marked && selectedKeys.count < 4 { selectedKeys.append(run.historyKey) }
+                    else { selectedKeys.removeAll { $0 == run.historyKey } }
+                } label: {
+                    Image(systemName:marked ? "checkmark.square.fill" : "square").font(.system(size:15))
+                        .foregroundStyle(marked ? Color.primary : Color.secondary.opacity(0.7)).frame(width:22,height:38).contentShape(Rectangle())
+                }.buttonStyle(.plain).disabled(selectedKeys.count >= 4 && !marked)
+                    .help("Select up to four runs to compare").accessibilityLabel("Compare " + run.name)
+                    .accessibilityAddTraits(marked ? .isSelected : [])
+                Button {
+                    forecastDetail = open ? nil : run.historyKey
+                } label: {
+                    HStack(spacing:10) {
+                        Circle().fill(dot).frame(width:8,height:8)
+                        Text(run.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle).frame(width:200,alignment:.leading)
+                        // The bar keeps its place on every line, so what follows it lines up.
+                        ZStack { if let fraction { StateBar(value:fraction,tone:tone) } }.frame(width:100)
+                        Text(said.joined(separator:" · ")).monospacedDigit().lineLimit(1).truncationMode(.tail)
+                            .foregroundStyle(going ? (tone == .unconfirmed ? Color.orange : Color.primary) : Color.secondary)
+                        Spacer(minLength:6)
+                        // A run that is simply running needs no label. Anything else is said in a
+                        // word and not by a color alone, and the word is never the part cut short.
+                        if !["running","reported"].contains(status) { TaskBadge(state:status).fixedSize() }
+                        let since: Double = max(0,now.timeIntervalSince(run.updated))
+                        let ago: String = since < 60 ? "now" : since < 3600 ? "\(Int(since/60))m ago" : since < 86400 ? "\(Int(since/3600))h ago" : "\(Int(since/86400))d ago"
+                        Text(ago).font(.callout).monospacedDigit().lineLimit(1)
+                            .foregroundStyle(.secondary).frame(width:64,alignment:.trailing).help("Last change to this run's record")
+                        Image(systemName:"chevron.down").rotationEffect(.degrees(open ? 180 : 0)).font(.caption).foregroundStyle(.tertiary)
+                    }.frame(height:38).contentShape(Rectangle())
+                }.buttonStyle(RowButton(reach:6)).help(open ? "Hide the details" : "Show the details and what can be done with this run")
+                    .accessibilityValue(open ? "Details shown" : "Details hidden")
+            }
+            if open { runDetail(run,forecast:forecast,alive:alive,now:now,color:dot) }
+        }
+    }
+
+    // Under a run's line: where it is in time and what that rests on, its note, where it comes
+    // from, and what can be done with it.
+    private func runDetail(_ run: Experiment, forecast: Forecast?, alive: Bool, now: Date, color: Color) -> some View {
+        let task = model.sample.processes.first { $0.pid == run.pid && $0.start == run.start }
+        return VStack(alignment:.leading,spacing:11) {
+            RunDetails(run:run,forecast:forecast,alive:alive,now:now,alerts:model.notifications,color:color,note:false,ended:!active(run))
+            if let note = run.note { Text(note).font(.callout).lineLimit(3).textSelection(.enabled) }
+            HStack(spacing:10) {
+                if let row = run.cloud {
+                    Label(row.path,systemImage:"cloud").lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                } else { Text(run.id).textSelection(.enabled) }
+                if let host = run.remoteHost, let pid = run.remotePID {
+                    Text("\(host) · PID \(pid)")
+                    if let job = remote.job(run) {
+                        if job.windows {
+                            Text("Windows")
+                        } else if let gpu = job.gpuMiB { Text("\(gpu) MiB VRAM") }
+                    }
+                }
+                if let pid = run.pid { Text("PID \(pid)") }
+                if let cpu = task?.cpu { Text(String(format: "%.1f%% CPU", cpu)) }
+                if let bytes = task?.bytes { Text(sizeText(Int64(bytes))) }
+            }.font(.caption).foregroundStyle(.secondary)
+            if let job = remote.job(run), job.windows {
+                HStack(spacing:13) {
+                    Text("RAM  " + diskSize(job.memory))
+                    Text("GPU  " + job.gpuText)
+                    if let engine = job.engine { Text(engine) }
+                    Text("VRAM allocated  " + job.vramText)
+                    Text("Local  " + job.localText)
+                }.font(.callout).monospacedDigit()
+            }
+            HStack(spacing:8) {
+                Button("Training curves") { trainingRun = run }
+                if run.cloud?.id != run.id {
+                    Button { model.historyRun = run } label: { Label("Resource history",systemImage:"chart.xyaxis.line") }
+                }
+                if run.cloud?.id != run.id && (run.cloud != nil || !cloud.projects.isEmpty) {
+                    Button { linkCloud = run } label: { Label("W&B link…",systemImage:"link") }.help("Link or unlink W&B run")
+                }
+                if let path = run.folder { reveal(path) }
+                if run.remoteIdentity?.hasPrefix("windows:") == true && remote.selected == run.remoteHost {
+                    Button("Show process") {
+                        remote.windowsSearch = run.remotePID.map(String.init) ?? ""
+                        remote.scope(true)
+                        model.page = 5
+                    }.disabled(remote.job(run) == nil)
+                }
+                if task != nil && ["running","paused"].contains(run.state) {
+                    Button(run.state == "paused" ? "Resume…" : "Pause…") { confirming = run }
+                }
+            }.buttonStyle(BenchButton())
+        }.padding(.leading,42).padding(.trailing,30).padding(.top,6).padding(.bottom,13)
+    }
+
     private var experiments: some View {
         VStack(alignment: .leading, spacing: 10) {
             if runs.isEmpty {
@@ -368,97 +486,32 @@ struct ResourcesView: View {
                     Button("Browse Processes") { model.page = 2 }.buttonStyle(BenchButton())
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                List(listed) { run in
-                    let task = model.sample.processes.first { $0.pid == run.pid && $0.start == run.start }
-                    VStack(alignment: .leading, spacing: 7) {
-                        HStack {
-                            let marked = selectedKeys.contains(run.historyKey)
-                            Button {
-                                if !marked && selectedKeys.count < 4 { selectedKeys.append(run.historyKey) }
-                                else { selectedKeys.removeAll { $0 == run.historyKey } }
-                            } label: {
-                                Image(systemName:marked ? "checkmark.square.fill" : "square").font(.system(size:15))
-                                    .foregroundStyle(marked ? Color.primary : Color.secondary).frame(width:20,height:22).contentShape(Rectangle())
-                            }.buttonStyle(.plain).disabled(selectedKeys.count >= 4 && !marked)
-                                .help("Select up to four runs").accessibilityLabel("Compare " + run.name)
-                                .accessibilityAddTraits(marked ? .isSelected : [])
-                            Text(run.name).font(.headline).lineLimit(1).truncationMode(.middle)
-                            TaskBadge(state:remote.status(run))
-                            Button("Training") { trainingRun = run }.buttonStyle(BenchButton(quiet:true))
-                            if run.cloud?.id != run.id {
-                                Button { model.historyRun = run } label: {
-                                    Label("History",systemImage:"chart.xyaxis.line")
-                                }.buttonStyle(BenchButton(quiet:true))
-                            }
-                            Spacer()
-                            if run.remoteIdentity?.hasPrefix("windows:") == true && remote.selected == run.remoteHost {
-                                Button("Show process") {
-                                    remote.windowsSearch = run.remotePID.map(String.init) ?? ""
-                                    remote.scope(true)
-                                    model.page = 5
-                                }.buttonStyle(BenchButton(quiet:true)).disabled(remote.job(run) == nil)
-                            }
-                            if let path = run.folder { reveal(path).buttonStyle(BenchButton(quiet:true)) }
-                            if task != nil && ["running","paused"].contains(run.state) {
-                                Button(run.state == "paused" ? "Resume…" : "Pause…") { confirming = run }.buttonStyle(BenchButton())
-                            }
+                // One line for each run, all of them the same height. What a run is made of and
+                // what can be done with it opens under its line.
+                VStack(spacing:0) {
+                    // What each column is, in the places the lines under it keep.
+                    HStack(spacing:8) {
+                        Color.clear.frame(width:22,height:1)
+                        HStack(spacing:10) {
+                            Color.clear.frame(width:8,height:1)
+                            Text("RUN").frame(width:200,alignment:.leading)
+                            Text("PROGRESS").frame(width:100,alignment:.leading)
+                            Text("TIME LEFT OR OUTCOME")
+                            Spacer(minLength:6)
+                            Text("UPDATED").frame(width:64,alignment:.trailing)
+                            Color.clear.frame(width:9,height:1)
                         }
-                        if let forecast = forecasts.estimates[run.historyKey] {
-                            // One line carries the conclusion. Its basis opens on demand.
-                            let now = Date(), alive = RunForecasts.alive(run,remote,now), open = forecastDetail == run.historyKey
-                            HStack {
-                                StateBar(value:forecast.fraction,tone:RunTone(forecast,alive:alive,now:now)).frame(width:220)
-                                Button { forecastDetail = open ? nil : run.historyKey } label: {
-                                    HStack(spacing:6) {
-                                        Text(forecast.line(now:now,alive:alive,fields:model.appearance.runLine)).monospacedDigit()
-                                            .foregroundStyle(alive ? Color.primary : Color.orange)
-                                        Image(systemName:open ? "chevron.up" : "chevron.down").font(.caption2).foregroundStyle(.secondary)
-                                    }.contentShape(Rectangle())
-                                }.buttonStyle(.plain).help("Show what this estimate is based on")
-                                Spacer(minLength:0)
+                    }.font(.caption.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1).padding(.horizontal,12).frame(height:34)
+                    SheetRule(margin:0)
+                    ScrollView {
+                        LazyVStack(spacing:0) {
+                            ForEach(listed) { run in
+                                runRow(run)
+                                if run.id != listed.last?.id { Divider().padding(.leading,42) }
                             }
-                            if open {
-                                RunDetails(run:run,forecast:forecast,alive:alive,now:now,alerts:model.notifications,
-                                           color:RunTone(forecast,alive:alive,now:now).color(palette),note:false)
-                                    .padding(.top,3).padding(.bottom,4).padding(.trailing,10)
-                            }
-                        } else if let progress = run.progress {
-                            HStack { ProgressView(value: Double(progress), total: 100).tint(palette.accent); Text("\(progress)%").monospacedDigit() }
-                        }
-                        HStack {
-                            if run.cloud?.id != run.id && (run.cloud != nil || !cloud.projects.isEmpty) {
-                                Button { linkCloud = run } label: { Image(systemName:"link") }
-                                    .buttonStyle(.plain).help("Link or unlink W&B run")
-                            }
-                            if let row = run.cloud {
-                                Label(row.path,systemImage:"cloud").lineLimit(1).truncationMode(.middle).textSelection(.enabled)
-                            } else { Text(run.id).textSelection(.enabled) }
-                            if let host = run.remoteHost, let pid = run.remotePID {
-                                Text("\(host) · PID \(pid)")
-                                if let job = remote.job(run) {
-                                    if job.windows {
-                                        Text("Windows")
-                                    } else if let gpu = job.gpuMiB { Text("\(gpu) MiB VRAM") }
-                                }
-                            }
-                            if let pid = run.pid { Text("PID \(pid)") }
-                            if let cpu = task?.cpu { Text(String(format: "%.1f%% CPU", cpu)) }
-                            if let bytes = task?.bytes { Text(sizeText(Int64(bytes))) }
-                            Spacer()
-                            (Text("updated ") + Text(run.updated, style: .relative) + Text(" ago")).help("Last change to this run's record")
-                        }.font(.caption).foregroundStyle(.secondary)
-                        if let job = remote.job(run), job.windows {
-                            HStack(spacing:13) {
-                                Text("RAM  " + diskSize(job.memory))
-                                Text("GPU  " + job.gpuText)
-                                if let engine = job.engine { Text(engine) }
-                                Text("VRAM allocated  " + job.vramText)
-                                Text("Local  " + job.localText)
-                            }.font(.callout).monospacedDigit()
-                        }
-                        if let note = run.note { Text(note).lineLimit(2).textSelection(.enabled) }
-                    }.padding(.vertical, 6)
-                }.scrollContentBackground(.hidden).benchSurface()
+                        }.padding(.horizontal,12).padding(.vertical,4)
+                    }
+                }.benchSurface()
             }
             Text("Reported runs rely on agent updates. An unavailable PID does not prove success.").font(.caption).foregroundStyle(.secondary)
         }
@@ -664,13 +717,11 @@ struct ResourcesView: View {
         refresh()
         if Connections.demo {
             library = Demo.library
-            free = Demo.drives[0].free
             services = Demo.services
             checked = Date()
             return
         }
         library = await Task.detached(priority: .utility) { ModelLibrary.scan(extra:Drive.list().dropFirst().map(\.store)) }.value
-        free = Drive.list().first?.free ?? 0
         let result = await ModelService.discover(settings.ports)
         if !Task.isCancelled { services = result; checked = Date() }
     }

@@ -28,6 +28,35 @@ struct PetForm: Equatable {
     }
 }
 
+// What the fire burns, as how much of each color is in it. Nothing of any is an ordinary amber
+// fire. The colors are those of real flames: a fire that hardly burns is red, a hot one blue, the
+// hottest white, and green and violet are what something else in the flame turns it. What each
+// stands for is decided where the pet is told about the machine, not here.
+struct PetFuel: Equatable {
+    var red = 0.0, blue = 0.0, white = 0.0, green = 0.0, violet = 0.0
+
+    var other: Double { red + blue + white + green + violet }
+    // 1 while it burns one thing, less while it is changing from one to another.
+    var purity: Double { max(1 - min(1, other), red, blue, white, green, violet) }
+    // How much of it is one of the cool colors, which want a different blush.
+    var cold: Double { blue + white + green + violet }
+    // One step from this toward another, each color by the same small amount.
+    func moved(toward aim: PetFuel, by step: Double) -> PetFuel {
+        func near(_ a: Double, _ b: Double) -> Double { a + min(step, max(-step, b - a)) }
+        return PetFuel(red: near(red, aim.red), blue: near(blue, aim.blue), white: near(white, aim.white),
+                       green: near(green, aim.green), violet: near(violet, aim.violet))
+    }
+}
+
+// A small flame of its own that has hopped out to play. Where it is and how it is squashed is
+// worked out with the pose. Drawing it needs nothing else.
+struct PetKid {
+    var at = CGPoint.zero     // where it stands, in the pet's own drawing
+    var size = 0.0            // half its width in points
+    var squash = 0.0          // flat on landing, long in the air
+    var lean = 0.0            // which way it is going, -1...1
+}
+
 struct PetPose {
     var mood = PetMood.asleep
     var form = PetForm.of(.asleep, level: 0)
@@ -40,6 +69,9 @@ struct PetPose {
     var squash = 0.0          // positive is wider and shorter
     var near = 0.0            // how close the pointer is, 0...1
     var activity = 0.3        // how hard the machine works, 0...1
+    var fuel = PetFuel()      // what it burns, which is the color of the fire
+    var surge = 0.0           // 0...1, flat out: a second fire streams up around it
+    var kids = [PetKid]()     // small flames that have hopped out to play
     var flare = 0.0           // 0...1, flaring up after a touch or a change of mood
     var squint = 0.0          // 0...1, eyes squeezed shut with pleasure after a touch
     var carried = 0.0         // 0...1, being carried about
@@ -66,6 +98,13 @@ private struct Tone {
         g = Double(hex >> 8 & 0xFF) / 255
         b = Double(hex & 0xFF) / 255
     }
+    init(r: Double, g: Double, b: Double) {
+        self.r = r; self.g = g; self.b = b
+    }
+    func dimmed(_ amount: Double) -> Tone {
+        let k = 1 - min(1, max(0, amount))
+        return Tone(r: r * k, g: g * k, b: b * k)
+    }
     func mixed(_ other: Tone, _ amount: Double) -> Tone {
         let k = min(1, max(0, amount))
         var tone = self
@@ -89,17 +128,44 @@ enum PetArt {
     // The fire's colors from the outside in: the line around it, the tips, the foot, then the
     // three shapes inside.
     private struct Tones { var line, tip, base, mid, inner, core: Tone }
-    private static func tones(_ form: PetForm, flare: Double, anger: Double = 0) -> Tones {
+    // The same six for each thing it can burn. White-hot is a warm white with a golden line, so
+    // that it cannot be taken for the pale blue of lost contact.
+    private static let fuels: [(KeyPath<PetFuel, Double>, [Int])] = [
+        (\.red, [0x741022, 0xA41A28, 0xBE282B, 0xD63E2E, 0xEC683B, 0xFFAC76]),
+        (\.blue, [0x1E3CA6, 0x2D5FDD, 0x3C79F0, 0x57A3FF, 0x98D0FF, 0xEAF7FF]),
+        (\.white, [0xD99A2E, 0xFFDD8C, 0xFFEDBE, 0xFFF8E2, 0xFFFFFA, 0xFFFFFF]),
+        (\.green, [0x0E6847, 0x1B9660, 0x29B270, 0x53CE82, 0xA4EAA4, 0xF0FFD8]),
+        (\.violet, [0x55289C, 0x7A41CB, 0x9155E0, 0xAC79F0, 0xD0ADF9, 0xF6EBFF]),
+    ]
+
+    private static func tones(_ form: PetForm, flare: Double, anger: Double = 0, fuel: PetFuel = PetFuel()) -> Tones {
         let steady = [0xB9281B, 0xEA4224, 0xF6642A, 0xFF9226, 0xFFC634, 0xFFF0AA]
         let bright = [0xCE351D, 0xF55A27, 0xFF7E2E, 0xFFA92D, 0xFFD94E, 0xFFFBE0]
         let low = [0x7A2419, 0xA63925, 0xBA4A27, 0xD8702B, 0xEEA042, 0xF8CE86]
         let pale = [0x566794, 0x7C8DB8, 0x92A3C9, 0xB3C1DF, 0xD5DFF1, 0xF6F9FF]
         let angry = [0xA01A14, 0xD42A1C, 0xE73B1E, 0xF7601F, 0xFF982B, 0xFFE08C]
         let hot: Double = max(0, form.heat - 1) * 1.6 + flare * 0.5
+        let dim: Double = form.heat < 1 ? max(0, (1 - form.heat) * 1.1 - flare) : 0
+        let other: Double = fuel.other, share: Double = other > 1 ? 1 / other : 1
         let mixed: [Tone] = steady.indices.map { index in
             var tone = Tone(steady[index])
             tone = form.heat >= 1 || flare > 0 ? tone.mixed(Tone(bright[index]), hot) : tone
             if form.heat < 1 { tone = tone.mixed(Tone(low[index]), (1 - form.heat) * 1.1 - flare) }
+            if other > 0.001 {
+                // The other colors are laid over the amber by their share. Burning bright they pale,
+                // burning low they darken, as the amber does with its own two sets.
+                let amber: Double = 1 - min(1, other)
+                var r = tone.r * amber, g = tone.g * amber, b = tone.b * amber
+                for (part, colors) in fuels {
+                    let weight: Double = fuel[keyPath: part] * share
+                    guard weight > 0 else { continue }
+                    let burning = Tone(colors[index]).mixed(Tone(0xFFFFFF), hot * 0.3).dimmed(dim * 0.5)
+                    r += burning.r * weight; g += burning.g * weight; b += burning.b * weight
+                }
+                // Half way from one to another it is neither. A fire taking to something new flares
+                // pale first, and that is what covers the change.
+                tone = Tone(r: r, g: g, b: b).mixed(Tone(0xFFF3D6), (1 - fuel.purity) * 0.8)
+            }
             tone = tone.mixed(Tone(angry[index]), anger * 0.75)
             return tone.mixed(Tone(pale[index]), form.cool * 0.92)
         }
@@ -128,6 +194,14 @@ enum PetArt {
         Lick(at: 0.48, long: 0.62, wide: 0.47, tilt: 0.32, period: 1.35, seed: 0.84),
         Lick(at: -0.82, long: 0.46, wide: 0.37, tilt: -0.66, period: 1.2, seed: 0.1),
         Lick(at: 0.86, long: 0.4, wide: 0.35, tilt: 0.74, period: 1.05, seed: 0.58),
+    ]
+
+    // Tongues that only the heart of it has: the fire within the fire, each on its own time and
+    // none of them long enough to reach the edge.
+    private static let within = [
+        Lick(at: -0.22, long: 0.46, wide: 0.3, tilt: -0.16, period: 1.05, seed: 0.23),
+        Lick(at: 0.27, long: 0.38, wide: 0.27, tilt: 0.22, period: 0.9, seed: 0.66),
+        Lick(at: 0.03, long: 0.56, wide: 0.3, tilt: 0.05, period: 0.78, seed: 0.47),
     ]
 
     private static func between(_ a: CGPoint, _ b: CGPoint) -> CGPoint { CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2) }
@@ -208,9 +282,26 @@ enum PetArt {
     // Everything one drawing of the fire is made of. The pieces overlap, and the drawing melts
     // them into one outline, so a tip that is let go pinches off the way a drop does. They stay
     // separate pieces because two outlines wound opposite ways would cut a hole where they cross.
-    private static func shapes(_ fire: Fire, inset: Double) -> [Path] {
+    private static func shapes(_ fire: Fire, inset: Double, heart: Bool = false) -> [Path] {
         var pieces = [body(fire, inset: inset)]
         let stand: Double = max(0, fire.height - fire.belly * 0.72)
+        if heart {
+            // The heart is the body drawn small with its own short tongues, which wave faster.
+            for lick in within {
+                let phase: Double = (fire.time * fire.rate * 1.25 / lick.period + lick.seed).truncatingRemainder(dividingBy: 1)
+                let from = CGPoint(x: foot.x + lick.at * fire.half * 0.62 + fire.lean * fire.height * 0.06, y: foot.y - (fire.belly - inset * 1.6) * 0.62)
+                let full: Double = min(stand * lick.long * (0.55 + 0.45 * fire.licks) + fire.belly * 0.18, from.y - fire.top)
+                if full < 1.6 { continue }
+                let grow: Double = rise(phase)
+                func spine(_ u: Double) -> CGPoint {
+                    let sway: Double = full * grow * pow(u, 1.5) * 0.2 * sin(fire.time * fire.pace * 1.5 - 3 * u + lick.seed * 11)
+                    let carried: Double = fire.lean * fire.height * pow(u, 1.4) * 0.3
+                    return CGPoint(x: from.x + sin(lick.tilt) * full * grow * u + sway + carried, y: from.y - full * grow * u)
+                }
+                pieces.append(plume(spine, width: min(fire.half * lick.wide * (0.45 + 0.55 * grow), full * grow * 0.5 + 0.6), inset: 0))
+            }
+            return pieces
+        }
         for (index, lick) in crown.enumerated() {
             let phase: Double = (fire.time * fire.rate / lick.period + lick.seed).truncatingRemainder(dividingBy: 1)
             let flicker: Double = 0.87 + 0.08 * sin(fire.time * fire.pace * 0.55) + 0.05 * sin(fire.time * fire.pace * 1.3 + 1)
@@ -334,11 +425,32 @@ enum PetArt {
         edge.addLine(to: CGPoint(x: 68.8, y: 86))
         context.stroke(edge, with: .color(light.mixed(Tone(0xFFFFFF), 0.25).faded(0.25 + 0.6 * warmth)), style: StrokeStyle(lineWidth: 0.9, lineCap: .round))
         let track = CGRect(x: 30, y: 88.3, width: 36, height: 3)
-        context.fill(Path(roundedRect: track, cornerRadius: 1.5), with: .color(.black.opacity(0.42)))
+        // The strip sits in a groove: dark, with a lighter lip along its lower edge.
+        context.fill(Path(roundedRect: track.insetBy(dx: -0.5, dy: -0.5).offsetBy(dx: 0, dy: 0.45), cornerRadius: 2), with: .color(.white.opacity(pose.dark ? 0.13 : 0.1)))
+        context.fill(Path(roundedRect: track, cornerRadius: 1.5), with: .color(.black.opacity(0.5)))
         let level: Double = min(1, max(0, pose.level))
         if level > 0.005 {
             let filled = CGRect(x: track.minX, y: track.minY, width: max(3, track.width * level), height: track.height)
             context.fill(Path(roundedRect: filled, cornerRadius: 1.5), with: .color(pose.gauge))
+            // Lit from above, and brightest at the end that is still moving.
+            context.fill(Path(roundedRect: CGRect(x: filled.minX + 0.8, y: filled.minY + 0.45, width: max(0.5, filled.width - 1.6), height: 0.8), cornerRadius: 0.4),
+                         with: .color(.white.opacity(0.36)))
+            if level < 0.995 {
+                bloom(context, in: CGRect(x: filled.maxX - 2.2, y: filled.midY - 2.2, width: 4.4, height: 4.4), color: .white, opacity: 0.5)
+            }
+        }
+        // A lamp at one end that beats with the machine, and two slots at the other.
+        let beat: Double = pose.still ? 0.8 : 0.45 + 0.55 * pow(max(0, sin(pose.time * (1.6 + 5 * pose.activity))), 2)
+        let lamp = CGRect(x: 26.6, y: 89, width: 1.6, height: 1.6)
+        bloom(context, in: lamp.insetBy(dx: -1.5, dy: -1.5), color: light.color, opacity: 0.7 * beat * warmth)
+        context.fill(Path(ellipseIn: lamp), with: .color(light.mixed(Tone(0xFFFFFF), 0.35).faded(0.35 + 0.65 * beat * warmth)))
+        for slot in [67.6, 69.0] {
+            context.fill(Path(roundedRect: CGRect(x: slot, y: 88.1, width: 0.7, height: 3.5), cornerRadius: 0.35), with: .color(.black.opacity(0.4)))
+        }
+        // The legs catch the light on one side.
+        for index in 0..<6 {
+            let x: Double = 30.5 + Double(index) * 7
+            context.fill(Path(CGRect(x: x - 1.0, y: 92.2, width: 0.7, height: 2.2)), with: .color(Tone(0xF3DDA0).faded(0.8)))
         }
     }
 
@@ -354,6 +466,14 @@ enum PetArt {
             let cheek = CGRect(x: at.x + side * 13.6 * scale - 5 * scale * grown, y: at.y + 2.2 * scale - 3.3 * scale * (grown - 1),
                                width: 10 * scale * grown, height: 6.6 * scale * grown)
             bloom(context, in: cheek, color: blush, opacity: 0.62 + 0.3 * max(pose.puff, pose.pleased))
+            if !wincing {
+                for mark in [-1.0, 1.0] {
+                    var stroke = Path()
+                    stroke.move(to: CGPoint(x: cheek.midX + mark * 1.5 * scale - 0.7 * scale, y: cheek.midY + 1.5 * scale))
+                    stroke.addLine(to: CGPoint(x: cheek.midX + mark * 1.5 * scale + 0.7 * scale, y: cheek.midY - 1.3 * scale))
+                    context.stroke(stroke, with: .color(blush.opacity(0.75)), style: StrokeStyle(lineWidth: 0.75 * scale, lineCap: .round))
+                }
+            }
         }
         let startled: Double = pose.mood == .asleep || wincing || glaring ? 0 : pose.carried
         let line = StrokeStyle(lineWidth: 1.7 * scale, lineCap: .round, lineJoin: .round)
@@ -404,19 +524,43 @@ enum PetArt {
                 socket.clip(to: under)
             }
             socket.fill(eye, with: .color(Color(red: 1, green: 0.99, blue: 0.95)))
-            socket.stroke(eye, with: .color(ink.opacity(0.9)), lineWidth: 0.95 * scale)
             if open > 0.3 {
                 let gaze = pose.mood == .unconfirmed && !pose.still && !glaring ? CGSize(width: sin(t * 0.9) * 0.95, height: 0.1) : pose.look
                 let dot: Double = (2.7 + pose.near * 0.35 - startled * 0.9) * scale
                 let px: Double = x + gaze.width * 2.2 * scale, py: Double = at.y - gaze.height * 2.2 * scale * open
-                socket.fill(Path(ellipseIn: CGRect(x: px - dot, y: py - dot * 1.06 * min(1, open + 0.2), width: dot * 2, height: dot * 2.12 * min(1, open + 0.2))), with: .color(ink))
-                socket.fill(Path(ellipseIn: CGRect(x: px - dot * 0.7, y: py - dot * 0.8, width: dot * 0.62, height: dot * 0.62)), with: .color(.white.opacity(0.95)))
+                let lid: Double = min(1, open + 0.2)
+                // An iris the color of an ember, darker under the lid, around a pupil. Two lights
+                // in it: the fire's own above, and a small one opposite.
+                var iris = socket
+                iris.clip(to: eye)
+                let round = Path(ellipseIn: CGRect(x: px - dot, y: py - dot * 1.06 * lid, width: dot * 2, height: dot * 2.12 * lid))
+                iris.fill(round, with: .linearGradient(Gradient(colors: [Tone(0x3A150C).color, Tone(0x8C3B14).color, Tone(0xD9742A).color]),
+                                                      startPoint: CGPoint(x: px, y: py - dot * lid), endPoint: CGPoint(x: px, y: py + dot * 1.05 * lid)))
+                iris.stroke(round, with: .color(ink), lineWidth: 0.7 * scale)
+                let pupil: Double = dot * (0.56 - 0.1 * pose.near + 0.12 * startled)
+                iris.fill(Path(ellipseIn: CGRect(x: px - pupil, y: py - pupil * 1.06 * lid, width: pupil * 2, height: pupil * 2.12 * lid)), with: .color(Tone(0x1D0906).color))
+                iris.fill(Path(ellipseIn: CGRect(x: px - dot * 0.74, y: py - dot * 0.84, width: dot * 0.66, height: dot * 0.66)), with: .color(.white.opacity(0.96)))
+                iris.fill(Path(ellipseIn: CGRect(x: px + dot * 0.3, y: py + dot * 0.34, width: dot * 0.3, height: dot * 0.3)), with: .color(.white.opacity(0.7)))
+                // The lid's shadow across the top of the eye.
+                iris.fill(Path(ellipseIn: CGRect(x: x - wide * 1.2, y: at.y - wide * 1.06 * open - wide * 1.42, width: wide * 2.4, height: wide * 1.9)),
+                          with: .color(Color(red: 0.45, green: 0.3, blue: 0.42).opacity(0.24)))
+            }
+            socket.stroke(eye, with: .color(ink.opacity(0.9)), lineWidth: 0.95 * scale)
+            // The upper lid is the heavier line, as a lash line is.
+            if open > 0.5 {
+                socket.stroke(eye.trimmedPath(from: 0.56, to: 0.94), with: .color(ink), style: StrokeStyle(lineWidth: 1.55 * scale, lineCap: .round))
             }
             if glaring {
                 var lid = Path()
                 lid.move(to: lidded(-5.9))
                 lid.addLine(to: lidded(5.6))
                 context.stroke(lid, with: .color(ink), style: StrokeStyle(lineWidth: 1.9 * scale, lineCap: .round))
+            } else if pose.surge > 0.5 && !wincing && !content && pose.mood != .late {
+                // Flat out it sets its brow: the inner ends are the low ones, and it is not cross.
+                var brow = Path()
+                brow.move(to: CGPoint(x: x + side * 5.5 * scale, y: at.y - 10.3 * scale))
+                brow.addLine(to: CGPoint(x: x - side * 2.4 * scale, y: at.y - 8.3 * scale))
+                context.stroke(brow, with: .color(ink), style: StrokeStyle(lineWidth: 1.5 * scale, lineCap: .round))
             } else if pose.mood == .late || pose.mood == .sorry {
                 // Worried, not cross: the inner ends are the high ones.
                 var brow = Path()
@@ -500,6 +644,81 @@ enum PetArt {
     }
 
     // Sparks drift off the crown, more of them the harder the machine works. A touch throws a handful.
+    // Flat out, the fire has a second and taller one around it that never settles: a sheath of
+    // light streaming upward, with streaks rising through it.
+    private static func aura(_ body: inout GraphicsContext, _ pose: PetPose, _ fire: Fire, tones: Tones, surge: Double, t: Double) {
+        var around = fire
+        around.height = fire.height * 1.42
+        around.half = fire.half * 1.36
+        around.belly = fire.belly * 1.22
+        around.pace = fire.pace * 1.7
+        around.rate = fire.rate * 2.1
+        around.licks = 1
+        around.time = fire.time + 3.7    // its own moments, not the body's a size larger
+        around.flecks = !pose.still
+        let sheath = shapes(around, inset: 0)
+        glow(&body, sheath, soft: 5.5, color: tones.tip.color, opacity: (pose.dark ? 0.75 : 0.6) * surge)
+        let light = tones.tip.mixed(Tone(0xFFFFFF), 0.3).color, line = tones.line.color
+        body.drawLayer { layer in
+            layer.opacity = 0.52 * surge
+            cel(&layer, sheath, soft: 1.5, cut: 0.5, color: light)
+            layer.blendMode = .destinationOver
+            cel(&layer, sheath, soft: 1.5, cut: 0.2, color: line)
+        }
+        guard !pose.still else { return }
+        for index in 0..<7 {
+            let seed: Double = (Double(index) * 0.618).truncatingRemainder(dividingBy: 1)
+            let phase: Double = (t * (1.5 + 0.5 * sin(seed * 9)) + seed * 3).truncatingRemainder(dividingBy: 1)
+            let x: Double = Double(foot.x) + (seed * 2 - 1) * around.half * 1.04
+            let y: Double = max(fire.top + 9, Double(foot.y) - 6 - phase * around.height)
+            let long: Double = 4 + 7 * sin(phase * .pi)
+            var streak = Path()
+            streak.move(to: CGPoint(x: x, y: y))
+            streak.addLine(to: CGPoint(x: x, y: y - long))
+            body.stroke(streak, with: .color(Color.white.opacity(0.9 * surge * sin(phase * .pi))), style: StrokeStyle(lineWidth: 1.3, lineCap: .round))
+        }
+    }
+
+    // One of the small flames that play around it: the same fire with two dots for eyes.
+    private static func kid(_ context: inout GraphicsContext, _ kid: PetKid, tones: Tones, dark: Bool) {
+        let r: Double = kid.size
+        let wide: Double = r * (1 + 0.45 * kid.squash), tall: Double = r * 2.5 * (1 - 0.42 * kid.squash)
+        let x: Double = Double(kid.at.x), y: Double = Double(kid.at.y)
+        func flame(_ grow: Double) -> Path {
+            let w: Double = wide + grow, h: Double = tall + grow * 1.5, base: Double = y + grow * 0.7
+            let tip = CGPoint(x: x + kid.lean * r * 1.2, y: base - h)
+            var path = Path()
+            path.move(to: tip)
+            path.addCurve(to: CGPoint(x: x + w, y: base - w * 0.9), control1: CGPoint(x: x + kid.lean * r * 0.5 + w * 0.2, y: base - h * 0.62),
+                          control2: CGPoint(x: x + w, y: base - w * 1.75))
+            path.addQuadCurve(to: CGPoint(x: x, y: base), control: CGPoint(x: x + w, y: base))
+            path.addQuadCurve(to: CGPoint(x: x - w, y: base - w * 0.9), control: CGPoint(x: x - w, y: base))
+            path.addCurve(to: tip, control1: CGPoint(x: x - w, y: base - w * 1.75), control2: CGPoint(x: x + kid.lean * r * 0.5 - w * 0.2, y: base - h * 0.62))
+            path.closeSubpath()
+            return path
+        }
+        // Its shadow on the ground, fainter the higher it is.
+        let up: Double = max(0, 97 - y)
+        bloom(context, in: CGRect(x: x - r * 1.5, y: 96.4, width: r * 3, height: 2.6), color: .black, opacity: (dark ? 0.5 : 0.3) * max(0, 1 - up / 12))
+        bloom(context, in: CGRect(x: x - r * 3, y: y - r * 3.6, width: r * 6, height: r * 4.6), color: tones.tip.color, opacity: dark ? 0.5 : 0.28)
+        context.fill(flame(0.95), with: .color(tones.line.color))
+        context.fill(flame(0), with: .color(tones.tip.mixed(tones.mid, 0.55).color))
+        context.fill(Path(ellipseIn: CGRect(x: x - wide * 0.72, y: y - wide * 1.58, width: wide * 1.44, height: wide * 1.52)), with: .color(tones.mid.mixed(tones.inner, 0.6).color))
+        context.fill(Path(ellipseIn: CGRect(x: x - wide * 0.46, y: y - wide * 1.12, width: wide * 0.92, height: wide * 0.98)), with: .color(tones.inner.mixed(tones.core, 0.6).color))
+        guard r >= 2.4 else { return }
+        let dot: Double = max(0.6, r * 0.18)
+        for side in [-1.0, 1.0] {
+            let center = CGPoint(x: x + side * wide * 0.36 + kid.lean * r * 0.2, y: y - wide * 0.9)
+            context.fill(Path(ellipseIn: CGRect(x: center.x - dot, y: center.y - dot, width: dot * 2, height: dot * 2)), with: .color(ink))
+            context.fill(Path(ellipseIn: CGRect(x: center.x - dot * 0.7, y: center.y - dot * 0.8, width: dot * 0.6, height: dot * 0.6)), with: .color(.white.opacity(0.9)))
+        }
+        // It is enjoying itself.
+        var smile = Path()
+        smile.move(to: CGPoint(x: x - wide * 0.2 + kid.lean * r * 0.2, y: y - wide * 0.52))
+        smile.addQuadCurve(to: CGPoint(x: x + wide * 0.2 + kid.lean * r * 0.2, y: y - wide * 0.52), control: CGPoint(x: x + kid.lean * r * 0.2, y: y - wide * 0.3))
+        context.stroke(smile, with: .color(ink), style: StrokeStyle(lineWidth: max(0.5, r * 0.11), lineCap: .round))
+    }
+
     private static func sparks(_ context: inout GraphicsContext, _ pose: PetPose, time: Double, height: Double, half: Double, lean: Double, tone: Color) {
         if pose.still || pose.form.heat < 0.6 { return }
         let lively = pose.activity
@@ -512,7 +731,21 @@ enum PetArt {
             let x: Double = foot.x + from * half * 1.5 + sin(seed * 7 + time * 2.4) * 3.4 * phase + lean * height * (0.6 + phase)
             let y: Double = foot.y - pose.lift - height * (0.7 + 0.5 * phase)
             let size: Double = 1.5 * (1 - phase * 0.7)
-            context.fill(Path(ellipseIn: CGRect(x: x - size / 2, y: y - size / 2, width: size, height: size)), with: .color(tone.opacity(1 - phase * phase)))
+            let shown: Double = 1 - phase * phase
+            // Each leaves a short tail down the way it came, and every third one twinkles.
+            let swing: Double = cos(seed * 7 + time * 2.4) * 3.4 * phase * 0.5
+            let long: Double = (1.6 + 2.2 * lively) * (1 - phase)
+            var tail = Path()
+            tail.move(to: CGPoint(x: x - size * 0.42, y: y))
+            tail.addLine(to: CGPoint(x: x + size * 0.42, y: y))
+            tail.addLine(to: CGPoint(x: x - swing * 0.6, y: y + long))
+            tail.closeSubpath()
+            context.fill(tail, with: .color(tone.opacity(0.32 * shown)))
+            if index % 3 == 2 {
+                context.fill(star(CGPoint(x: x, y: y), size * (1.1 + 0.7 * abs(sin(time * 5 + seed)))), with: .color(tone.opacity(shown)))
+            } else {
+                context.fill(Path(ellipseIn: CGRect(x: x - size / 2, y: y - size / 2, width: size, height: size)), with: .color(tone.opacity(shown)))
+            }
         }
         if pose.burst < 0.7 {
             let k: Double = pose.burst / 0.7
@@ -537,7 +770,7 @@ enum PetArt {
         form.size *= (1 - 0.1 * pose.gust) * (1 + 0.17 * pose.puff)
         form.tall *= (1 - 0.42 * pose.gust) * (1 - 0.2 * pose.puff)
         form.heat = form.heat * (1 - 0.6 * pose.gust) + 0.2 * pose.puff
-        let tones = tones(form, flare: pose.flare, anger: pose.puff)
+        let tones = tones(form, flare: pose.flare, anger: pose.puff, fuel: pose.fuel)
         let warmth: Double = min(1, max(0, form.heat + pose.flare * 0.3))
         let scale: Double = form.size * (1 + 0.04 * pose.near)
         let height: Double = 54 * scale * form.tall
@@ -554,13 +787,16 @@ enum PetArt {
         let middle = shapes(fire, inset: 2.9 * scale)
         fire.time = held - 2 / drawings
         let inner = shapes(fire, inset: 6.2 * scale)
+        fire.time = held - 3 / drawings
+        let heart = shapes(fire, inset: 10.4 * scale, heart: true)
 
         if !pose.bare {
             bloom(context, in: CGRect(x: 20, y: 91.6, width: 56, height: 8.4), color: Color(red: 0.14, green: 0.06, blue: 0.05), opacity: pose.dark ? 0.62 : 0.3)
         }
-        // Squash and stretch about the point it stands on.
+        // Squash and stretch about the point it stands on. Flat out, it trembles with the effort.
+        let surge: Double = min(1, max(0, pose.surge))
         var body = context
-        body.translateBy(x: foot.x, y: foot.y - pose.lift)
+        body.translateBy(x: foot.x + (pose.still ? 0 : 0.45 * surge * sin(t * 52)), y: foot.y - pose.lift)
         body.scaleBy(x: 1 + pose.squash, y: 1 - pose.squash)
         body.translateBy(x: -foot.x, y: -foot.y)
 
@@ -570,6 +806,11 @@ enum PetArt {
         bloom(body, in: CGRect(x: aroundX, y: aroundY, width: half * 4.1, height: height * 1.3 + 12), color: tones.tip.color,
               opacity: ((pose.dark ? 0.42 : 0.2) + pulse) * warmth)
         glow(&body, outer, soft: 4.2, color: tones.mid.mixed(tones.tip, 0.3).color, opacity: ((pose.dark ? 0.7 : 0.5) + pulse) * warmth)
+        if surge > 0.02 && !pose.plain {
+            var whole = fire
+            whole.time = held
+            aura(&body, pose, whole, tones: tones, surge: surge, t: t)
+        }
         if !pose.bare { chip(&context, pose, light: tones.inner, warmth: warmth) }
 
         let soft: Double = 1.25
@@ -588,9 +829,13 @@ enum PetArt {
                                              startPoint: CGPoint(x: foot.x, y: foot.y - height * 0.75), endPoint: CGPoint(x: foot.x, y: foot.y - height * 0.1)))
             cel(&flame, middle, soft: soft, cut: 0.5, color: tones.mid.color)
             cel(&flame, inner, soft: soft, cut: 0.5, color: tones.inner.color)
-            // The heart of it, behind the face.
+            // The heart of it: a fourth, palest shape with tongues of its own, and a soft light
+            // behind the face.
+            if !pose.plain && form.heat > 0.45 {
+                cel(&flame, heart, soft: soft, cut: 0.5, color: tones.inner.mixed(tones.core, 0.72).color)
+            }
             let heartX: Double = Double(eyes.x) + aside * 0.8 - half * 0.9, heartY: Double = Double(eyes.y) - half * 0.58
-            if !pose.plain { bloom(flame, in: CGRect(x: heartX, y: heartY, width: half * 1.8, height: half * 1.3), color: tones.core.color, opacity: cos(swing)) }
+            if !pose.plain { bloom(flame, in: CGRect(x: heartX, y: heartY, width: half * 1.8, height: half * 1.3), color: tones.core.color, opacity: 0.8 * cos(swing)) }
             // The colored line a cel of fire is traced with, behind the rest.
             flame.blendMode = .destinationOver
             cel(&flame, outer, soft: soft, cut: 0.2, color: tones.line.color)
@@ -599,7 +844,7 @@ enum PetArt {
         let lightX: Double = Double(foot.x) + lean * height * 0.08 - half * 0.95, lightY: Double = Double(foot.y) - fire.belly * 1.12
         bloom(body, in: CGRect(x: lightX, y: lightY, width: half * 1.9, height: fire.belly * 1.2), color: tones.inner.color, opacity: 0.26 * warmth, adding: true)
 
-        let blush = (form.cool > 0.5 ? Tone(0xF07A8C) : Tone(0xF2452C)).color
+        let blush = Tone(0xF2452C).mixed(Tone(0xF07A8C), max(form.cool, pose.fuel.cold) * 1.4).color
         if pose.plain { return }
         if swing < 1.5 {
             var front = body
@@ -616,6 +861,7 @@ enum PetArt {
 
         sparks(&context, pose, time: held, height: height, half: half, lean: lean, tone: tones.inner.color)
         if pose.bare { return }   // a mark has no room for what floats beside it
+        for small in pose.kids where small.size > 0.3 { kid(&context, small, tones: tones, dark: pose.dark) }
         let tip = CGPoint(x: foot.x + lean * height, y: foot.y - pose.lift - height)
         if pose.pleased > 0.05 && !pose.still {
             // Stroked, it gives off a few small sparks of its own.
@@ -699,6 +945,8 @@ final class PetPhysics {
     private var flare = 0.0
     private var blinkAt = 2.5, twice = false, touched = -9.0
     private var mood: PetMood?
+    private var fuel = PetFuel(), burning: PetFuel?
+    private var playAt: Double?, playNext = 5.0, playWay = 1.0, playTwo = false
     private var pointer: CGPoint?
     private var pointerMoved = -9.0
     private var glance = CGSize.zero, glanceAt = 0.7, glanceUntil = 0.0
@@ -747,12 +995,62 @@ final class PetPhysics {
         return c * c * (3 - 2 * c)
     }
 
-    func step(_ now: Date, target: Double, frame: CGRect, pointer at: CGPoint, mood: PetMood) -> PetPose {
+    // One hop of a small flame, from where it was to where it lands.
+    private func hop(_ k: Double, from a: CGPoint, to b: CGPoint, high: Double) -> CGPoint {
+        CGPoint(x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k - 4 * high * k * (1 - k))
+    }
+    // The whole game of one small flame: out of the fire's side and down beside the chip, a hop
+    // or two on the spot, round the front of the chip to the other side, and back in with a leap.
+    static let game = 3.36
+    private func kid(_ time: Double, way: Double, half: Double, height: Double) -> PetKid? {
+        guard time >= 0 else { return nil }
+        let ground = 97.0, side = 48 + way * 34, other = 48 - way * 34
+        let out = CGPoint(x: 48 + way * half * 0.75, y: 83.4 - height * 0.42)
+        let home = CGPoint(x: 48 - way * half * 0.3, y: 83.4 - height * 0.5)
+        // Where each hop lands, how long it takes and how high it goes.
+        let hops: [(CGPoint, Double, Double)] = [
+            (CGPoint(x: side, y: ground), 0.5, 7), (CGPoint(x: side - way * 3, y: ground), 0.42, 9), (CGPoint(x: side, y: ground), 0.36, 5),
+            (CGPoint(x: 48 + way * 12, y: ground), 0.38, 6), (CGPoint(x: 48 - way * 12, y: ground), 0.38, 6), (CGPoint(x: other, y: ground), 0.38, 6),
+            (CGPoint(x: other + way * 3, y: ground), 0.36, 5), (home, 0.58, 13)]
+        var from = out, left = time
+        for (index, stop) in hops.enumerated() {
+            if left < stop.1 {
+                let k: Double = left / stop.1
+                let first = index == 0, last = index == hops.count - 1
+                var small = PetKid()
+                small.at = hop(k, from: from, to: stop.0, high: stop.2)
+                // It grows out of the fire as it leaves and is taken back in as it lands in it.
+                small.size = 5 * ease(first ? k / 0.45 : last ? (1 - k) / 0.3 : 1)
+                let edge: Double = min(k, 1 - k)
+                let landing: Double = (first && k < 0.5) || (last && k > 0.5) ? 0 : max(0, 1 - edge / 0.16)
+                small.squash = 0.55 * landing - 0.25 * sin(k * .pi)
+                small.lean = max(-1, min(1, Double(stop.0.x - from.x) / 14))
+                return small
+            }
+            left -= stop.1
+            from = stop.0
+        }
+        return nil
+    }
+
+    func step(_ now: Date, target: Double, frame: CGRect, pointer at: CGPoint, mood: PetMood, fuel wanted: PetFuel = PetFuel(), idle: Bool = false) -> PetPose {
         let real = min(0.5, max(0, last.map { now.timeIntervalSince($0) } ?? 0))
         let dt = min(0.05, real)
         last = now
         clock += dt
         wall += real
+        // What it burns changes over a couple of seconds and starts with a flare, the way a fire
+        // takes to something new. The first thing it is given it simply burns.
+        if let before = burning {
+            if before != wanted {
+                flare = max(flare, 0.6)
+                squashSpeed -= 1.1
+            }
+            fuel = fuel.moved(toward: wanted, by: dt / 1.8)
+        } else {
+            fuel = wanted
+        }
+        burning = wanted
         if let before = self.mood, before != mood {
             squashSpeed += 1.5
             flare = max(flare, 0.7)
@@ -916,6 +1214,30 @@ final class PetPhysics {
         // With its back turned the pointer may come as close as it likes.
         let close: Double = sulking ? 0 : max(0, min(1, 1 - (far - 30 * unit) / (110 * unit)))
         near += (close - near) * min(1, dt * 7)
+        // With little to do it plays: a small flame hops out of it, sometimes two, and it watches
+        // them go round. Anything that happens to it ends the game.
+        let free: Bool = mood == .training && sulkAt == nil && carried < 0.1 && blow == 0 && !stroking && close < 0.4
+        if !free { playAt = nil; playNext = max(playNext, clock + 3) }
+        if playAt == nil, free, idle, clock >= playNext {
+            playAt = clock
+            playWay = chance() < 0.5 ? -1 : 1
+            playTwo = chance() < 0.45
+        }
+        var small = [PetKid]()
+        if let began = playAt, let shape = form {
+            let high: Double = 54 * shape.size * shape.tall, wide: Double = 22 * shape.size * (0.84 + 0.16 * min(1, shape.tall))
+            let whole: Double = Self.game + (playTwo ? 0.42 : 0)
+            for late in playTwo ? [0, 0.42] : [0] {
+                if let one = kid(clock - began - late, way: playWay, half: wide, height: high) { small.append(one) }
+                // Each is swallowed with a small gulp of flame.
+                let back: Double = began + late + Self.game
+                if clock >= back, clock - dt < back { flare = max(flare, 0.38); squashSpeed += 1.3 }
+            }
+            if clock - began >= whole {
+                playAt = nil
+                playNext = clock + 5 + chance() * 7
+            }
+        }
         var aimLook = CGSize.zero
         if peeking {
             aimLook = CGSize(width: -sulkWay * 0.95, height: -0.05)
@@ -929,6 +1251,9 @@ final class PetPhysics {
         } else if far < 150 * unit || (clock - pointerMoved < 2.5 && far < 700) {
             let reach = min(1, far / (160 * unit))
             aimLook = CGSize(width: dx / far * reach, height: dy / far * reach)
+        } else if let watched = small.first {
+            // Its eyes are on the one that went first.
+            aimLook = CGSize(width: max(-0.95, min(0.95, Double(watched.at.x - 48) / 26)), height: max(-0.85, min(0.5, Double(66 - watched.at.y) / 34)))
         } else {
             if clock >= glanceAt {
                 // Now and then up at its own tip, otherwise off to one side.
@@ -959,6 +1284,9 @@ final class PetPhysics {
         pose.look = look
         pose.blink = since >= 0 && since < 0.17 ? 1 - abs(since / 0.085 - 1) : 0
         pose.flare = flare
+        pose.fuel = fuel
+        pose.surge = fuel.white
+        pose.kids = small
         pose.carried = carried
         pose.burst = clock - touched
         pose.gust = gust
@@ -995,7 +1323,7 @@ final class PetPhysics {
         // While nothing but the fire moves, a frame for each drawing is enough. Every frame is wanted
         // only while it is settling, watching the pointer, blinking, hopping or being teased.
         let settling = abs(squash) > 0.004 || abs(squashSpeed) > 0.03 || abs(lean - trail) > 0.004 || abs(leanSpeed) > 0.03
-            || abs(sizeSpeed) > 0.004 || abs(levelSpeed) > 0.004 || flare > 0.03 || carried > 0.02
+            || abs(sizeSpeed) > 0.004 || abs(levelSpeed) > 0.004 || flare > 0.03 || carried > 0.02 || fuel != burning || playAt != nil
         let teased = gust > 0.01 || sulkAt != nil || abs((stroking ? 1 : 0) - pleased) > 0.02 || stroking
         // Asleep its eyes are shut, so where they would look and when they would blink does not count.
         let awake = mood != .asleep
@@ -1050,11 +1378,25 @@ enum PetSheet {
         add("its back turned", .training, 0.7, colors.accent, 0.6) { $0.puff = 1; $0.cross = 1; $0.turn = -1 }
         add("a look round", .training, 0.7, colors.accent, 0.6) { $0.puff = 1; $0.cross = 1; $0.turn = -0.52; $0.look = CGSize(width: 0.95, height: -0.05) }
         add("an ember blown on", .asleep, 0, Color(red: 0.62, green: 0.66, blue: 0.74), 0) { $0.flare = 0.9; $0.near = 0.8; $0.lean = 0.2 }
+        // What it burns, which is how the machine under the run is working.
+        add("GPU nearly idle", .training, 0.7, colors.accent, 0.15) { $0.fuel.red = 1 }
+        add("an ordinary load", .training, 0.7, colors.accent, 0.5)
+        add("GPU busy", .training, 0.7, colors.accent, 0.85) { $0.fuel.blue = 1 }
+        add("flat out", .training, 0.7, colors.accent, 1) { $0.fuel.white = 1; $0.surge = 1 }
+        add("CPU doing the work", .training, 0.7, colors.accent, 0.45) { $0.fuel.green = 1 }
+        add("memory nearly full", .training, 0.7, colors.accent, 0.6) { $0.fuel.violet = 1 }
+        add("changing color", .training, 0.7, colors.accent, 0.7) { $0.fuel.blue = 0.5; $0.flare = 0.45; $0.squash = -0.06 }
+        // With little to do it plays.
+        add("little to do: playing", .training, 0.7, colors.accent, 0.2) {
+            $0.fuel.red = 1
+            $0.look = CGSize(width: 0.9, height: -0.6)
+            $0.kids = [PetKid(at: CGPoint(x: 83, y: 90), size: 5, squash: -0.2, lean: 0.2), PetKid(at: CGPoint(x: 13, y: 97), size: 5, squash: 0.4, lean: -0.5)]
+        }
         let shown = cells
         return VStack(spacing: 14) {
-            ForEach(0..<3, id: \.self) { row in
+            ForEach(0..<(shown.count + 6) / 7, id: \.self) { row in
                 HStack(spacing: 14) {
-                    ForEach(0..<7, id: \.self) { column in
+                    ForEach(0..<min(7, shown.count - row * 7), id: \.self) { column in
                         let cell = shown[row * 7 + column]
                         VStack(spacing: 4) {
                             Canvas { context, _ in PetArt.draw(&context, cell.1) }
@@ -1222,8 +1564,45 @@ enum PetSheet {
         return images
     }
 
-    @MainActor static func reel(to url: URL, dark: Bool, colors: Colors, teased: Bool = false) -> Bool {
-        let images = teased ? self.teased(dark: dark, colors: colors) : frames(dark: dark, colors: colors)
+    // The fire going through everything it can burn, as the load under a run changes. Each change
+    // is the one the desktop shows: a flare, a pale moment, then the new color.
+    @MainActor static func fueled(dark: Bool, colors: Colors, rate: Double = 30) -> [CGImage] {
+        let stage = CGSize(width: 200, height: 128)
+        let home = CGPoint(x: 52, y: 12)
+        let turns: [(at: Double, fuel: PetFuel, says: String, activity: Double)] = [
+            (0, PetFuel(red: 1), "GPU nearly idle at 4%: it plays", 0.15), (9.6, PetFuel(), "an ordinary load", 0.5),
+            (12, PetFuel(blue: 1), "GPU busy at 92%", 0.85), (15, PetFuel(white: 1), "flat out: GPU 99%, memory 95%", 1),
+            (20, PetFuel(violet: 1), "memory nearly full at 94%", 0.6), (23, PetFuel(green: 1), "CPU at 88% while the GPU waits", 0.45),
+            (26, PetFuel(), "an ordinary load", 0.5)]
+        let played = PetPhysics()
+        var images = [CGImage]()
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        var lively = 0.5
+        for frame in 0..<Int(28 * rate) {
+            let t = Double(frame) / rate
+            let turn = turns.last { $0.at <= t } ?? turns[0]
+            let window = CGRect(x: home.x - 40, y: 1000 - home.y - 165, width: 176, height: 165)
+            var pose = played.step(start.addingTimeInterval(t), target: 0.62, frame: window, pointer: CGPoint(x: -4000, y: -4000), mood: .training, fuel: turn.fuel, idle: turn.activity < 0.2)
+            lively += (turn.activity - lively) * min(1, 1.5 / rate)
+            pose.gauge = colors.accent
+            pose.dark = dark
+            pose.activity = lively
+            let scene = Canvas { context, _ in
+                var pet = context
+                pet.translateBy(x: home.x, y: home.y)
+                PetArt.draw(&pet, pose)
+                context.draw(Text(turn.says).font(.system(size: 11, weight: .medium)).foregroundColor(.secondary), at: CGPoint(x: home.x + 48, y: 119))
+            }.frame(width: stage.width, height: stage.height)
+                .background(dark ? Color(white: 0.2) : Color(red: 0.86, green: 0.88, blue: 0.9)).environment(\.colorScheme, dark ? .dark : .light)
+            let renderer = ImageRenderer(content: scene)
+            renderer.scale = 2
+            if let image = renderer.cgImage { images.append(image) }
+        }
+        return images
+    }
+
+    @MainActor static func reel(to url: URL, dark: Bool, colors: Colors, teased: Bool = false, fueled: Bool = false) -> Bool {
+        let images = fueled ? self.fueled(dark: dark, colors: colors) : teased ? self.teased(dark: dark, colors: colors) : frames(dark: dark, colors: colors)
         guard !images.isEmpty, let file = CGImageDestinationCreateWithURL(url as CFURL, "com.compuserve.gif" as CFString, images.count, nil) else { return false }
         CGImageDestinationSetProperties(file, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
         // A GIF keeps time in hundredths of a second, so thirty frames a second plays a tenth fast.

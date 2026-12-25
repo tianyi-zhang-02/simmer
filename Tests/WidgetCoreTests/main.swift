@@ -501,3 +501,69 @@ do {
     precondition(coded == alerts)
     print("Forecast notices: scheduling, drift, lost contact, revision, overrun and stale records passed")
 }
+
+// The pet's fire takes its color from the load, and keeps it through noise and at a threshold.
+do {
+    let began = Date(timeIntervalSince1970:stamp)
+    func feed(_ chooser:inout FlameChooser,from:Int,seconds:Int,every step:Int = 2,_ load:(Int) -> Workload) -> [(at:Int,fuel:FlameFuel)] {
+        stride(from:from,to:from+seconds,by:step).map { t in (t,chooser.update(load(t),at:began.addingTimeInterval(Double(t)))) }
+    }
+    func switches(_ seen:[(at:Int,fuel:FlameFuel)]) -> [Int] {
+        zip(seen,seen.dropFirst()).filter { $0.fuel != $1.fuel }.map { $1.at }
+    }
+    // The first reading of a machine is taken at once, the most particular color first.
+    for (load,fuel) in [(Workload(gpu:0.99,cpu:0.5,memory:0.95),FlameFuel.white),(Workload(gpu:0.5,cpu:0.3,memory:0.95),.violet),
+                        (Workload(gpu:0.9,cpu:0.3,memory:0.5),.blue),(Workload(gpu:0.1,cpu:0.9,memory:0.4),.green),
+                        (Workload(gpu:0.03,cpu:0.1,memory:0.4),.red),(Workload(gpu:0.4,cpu:0.3,memory:0.4),.amber),
+                        (Workload(cpu:0.9,memory:0.5),.amber),(Workload(memory:0.96),.violet)] {
+        var chooser = FlameChooser()
+        precondition(chooser.update(load,at:began) == fuel)
+    }
+    // A load that sits on the threshold changes the color once at most.
+    var hovering = FlameChooser()
+    let onEdge = feed(&hovering,from:0,seconds:900) { Workload(gpu:$0 / 2 % 2 == 0 ? 0.71 : 0.79) }
+    precondition(switches(onEdge).count <= 1)
+    // A spike is not a change.
+    var spiked = FlameChooser()
+    let spikes = feed(&spiked,from:0,seconds:600) { Workload(gpu:$0 % 60 == 0 && $0 > 0 ? 1 : 0.4) }
+    precondition(switches(spikes).isEmpty && spiked.fuel == .amber)
+    // A real change is followed, after it has lasted and not before.
+    var risen = FlameChooser()
+    _ = feed(&risen,from:0,seconds:60) { _ in Workload(gpu:0.4) }
+    let rise = feed(&risen,from:60,seconds:180) { _ in Workload(gpu:0.95) }
+    precondition(switches(rise).count == 1 && risen.fuel == .blue)
+    precondition(switches(rise)[0] - 60 >= Int(FlameChooser.settle) && switches(rise)[0] - 60 <= 90)
+    // Leaving a color takes a clearly different load than entering it did.
+    let stays = feed(&risen,from:240,seconds:300) { _ in Workload(gpu:0.66) }
+    precondition(switches(stays).isEmpty)
+    let falls = feed(&risen,from:540,seconds:240) { _ in Workload(gpu:0.35) }
+    precondition(switches(falls).count == 1 && risen.fuel == .amber)
+    // A load that really swings is followed no faster than the least time between two changes.
+    var swinging = FlameChooser()
+    let swings = switches(feed(&swinging,from:0,seconds:1800) { Workload(gpu:$0 / 90 % 2 == 0 ? 0.05 : 0.98,cpu:0.2) })
+    precondition(swings.count >= 2 && zip(swings,swings.dropFirst()).allSatisfy { $1 - $0 >= Int(FlameChooser.dwell) })
+    // No reading is not a reading of zero: the color holds while the machine cannot be read.
+    var silent = FlameChooser()
+    _ = feed(&silent,from:0,seconds:120) { _ in Workload(gpu:0.9,memory:0.4) }
+    precondition(silent.fuel == .blue && switches(feed(&silent,from:120,seconds:100) { _ in Workload() }).isEmpty && silent.fuel == .blue)
+    // A machine polled every fifteen seconds is followed too.
+    var polled = FlameChooser()
+    _ = feed(&polled,from:0,seconds:60,every:15) { _ in Workload(gpu:0.4) }
+    let slow = feed(&polled,from:60,seconds:90,every:15) { _ in Workload(gpu:0.96) }
+    precondition(switches(slow).count == 1 && polled.fuel == .blue)
+    // Another machine starts from its own first reading.
+    polled.retarget()
+    precondition(polled.update(Workload(gpu:0.02,cpu:0.1),at:began.addingTimeInterval(151)) == .red)
+    precondition(FlameFuel.blue.reason(Workload(gpu:0.954)) == "GPU busy at 95%" && FlameFuel.amber.reason(Workload(gpu:0.4)) == nil)
+    // Little to do is entered under 30% of the busier of GPU and processor and left over 45%.
+    var easy = FlameChooser()
+    _ = feed(&easy,from:0,seconds:120) { _ in Workload(gpu:0.05,cpu:0.2) }
+    precondition(easy.light)
+    _ = feed(&easy,from:120,seconds:240) { _ in Workload(gpu:0.05,cpu:0.4) }
+    precondition(easy.light)
+    _ = feed(&easy,from:360,seconds:240) { _ in Workload(gpu:0.6,cpu:0.2) }
+    precondition(!easy.light)
+    _ = feed(&easy,from:600,seconds:240) { _ in Workload(gpu:0.36,cpu:0.2) }
+    precondition(!easy.light && !FlameChooser().light)
+    print("Flame color choice, hysteresis and dwell passed")
+}

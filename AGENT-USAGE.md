@@ -3,7 +3,7 @@
 Codex, Claude Code and Gemini CLI can call the same executable using their
 shell tool. No network listener, token or background agent is needed.
 Run from this project or use the quoted absolute executable path from
-Experiments → Copy CLI Path. The app and CLI must run as the
+Experiments → Add run → Copy CLI path. The app and CLI must run as the
 same macOS user. A remote shell cannot access this local executable directly.
 
 ## Read first

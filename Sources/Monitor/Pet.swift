@@ -7,6 +7,44 @@ import WidgetCore
 // and sinks to an ember when nothing runs. The strip on the chip is the run's progress in the run's
 // state color. What it reports is the same estimate as everywhere else, and it never cheers for an
 // ending nothing confirmed. How it is drawn and how it moves is in PetArt.swift.
+// What the fire burns right now, for the pet on the desktop and its mark inside the app. It is
+// told about the machine under the nearest run at every sample, and `FlameChooser` keeps the
+// color from changing back and forth.
+@MainActor final class PetFire: ObservableObject {
+    static let shared = PetFire()
+    @Published private(set) var fuel = FlameFuel.amber
+    @Published private(set) var reason: String?
+    // Little to do, which is when it plays. It is read at each drawing and announces nothing.
+    private(set) var light = false
+    private var chooser = FlameChooser()
+    private var machine: String?
+
+    func read(_ load: Workload, machine: String, now: Date = Date()) {
+        if self.machine != machine {
+            if self.machine != nil { chooser.retarget() }
+            self.machine = machine
+        }
+        let next = chooser.update(load, at: now), why = next.reason(chooser.load)
+        light = chooser.light
+        if next != fuel { fuel = next }
+        if why != reason { reason = why }
+    }
+
+    // Only a run that is being followed has a load to show. An ending, a failure and an ember keep
+    // their own fire, and a run out of contact keeps the color it last had under the pale.
+    static func burning(_ fuel: FlameFuel, _ mood: PetMood) -> PetFuel {
+        guard mood == .training || mood == .almost || mood == .late || mood == .unconfirmed else { return PetFuel() }
+        switch fuel {
+        case .amber: return PetFuel()
+        case .red: return PetFuel(red: 1)
+        case .blue: return PetFuel(blue: 1)
+        case .white: return PetFuel(white: 1)
+        case .green: return PetFuel(green: 1)
+        case .violet: return PetFuel(violet: 1)
+        }
+    }
+}
+
 struct PetView: View {
     let rows: [RunForecasts.Row]
     let finale: RunForecasts.Finale?
@@ -18,6 +56,7 @@ struct PetView: View {
     let dismiss: () -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var systemReduced
+    @ObservedObject private var fire = PetFire.shared
     @State private var physics = PetPhysics()
     @State private var index = 0
     @State private var spoken: Date?
@@ -92,18 +131,24 @@ struct PetView: View {
         let mood = Self.mood(rows, finale, now: now)
         let tint = Self.color(mood, rows, palette, now: now, dark: dark)
         let said = speech(now), brief = caption(now)
+        let burning: PetFuel = PetFire.burning(fire.fuel, mood)
+        let why: String = burning == PetFuel() ? "" : fire.reason.map { ", " + $0 } ?? ""
+        let heard: String = (brief ?? "asleep") + why
         VStack(spacing: 1) {
             // A calm fire is drawn once for each of its drawings, and an ember less often still. It
             // goes to every frame only while something else is moving.
             TimelineView(.animation(minimumInterval: brisk ? 1.0 / 30 : mood == .asleep ? 1.0 / 8 : 1 / PetArt.drawings, paused: reduced)) { timeline in
                 Canvas { context, _ in
                     let level = Self.level(rows, finale, now: timeline.date)
-                    var pose = physics.step(timeline.date, target: level, frame: frame(), pointer: NSEvent.mouseLocation, mood: mood)
+                    var pose = physics.step(timeline.date, target: level, frame: frame(), pointer: NSEvent.mouseLocation, mood: mood, fuel: burning, idle: fire.light)
                     if pose.busy != brisk {
                         let busy = pose.busy
                         DispatchQueue.main.async { brisk = busy }
                     }
-                    if reduced { pose = PetPose(mood: mood, form: PetForm.of(mood, level: level), level: level, still: true) }
+                    if reduced {
+                        pose = PetPose(mood: mood, form: PetForm.of(mood, level: level), level: level, still: true)
+                        pose.fuel = burning
+                    }
                     pose.gauge = tint
                     pose.dark = dark
                     pose.activity = mood == .asleep || mood == .unconfirmed ? 0.05 : mood == .almost ? max(0.7, activity ?? 0.5) : activity ?? 0.35
@@ -111,7 +156,7 @@ struct PetView: View {
                 }
             }.frame(width: PetArt.size.width, height: PetArt.size.height)
                 .background(WidgetTarget(action: tap)).contentShape(Rectangle())
-                .accessibilityElement().accessibilityLabel("Bench pet").accessibilityValue(brief ?? "asleep")
+                .accessibilityElement().accessibilityLabel("Bench pet").accessibilityValue(heard)
                 .accessibilityAddTraits(.isButton)
             // The caption under it opens into the details in place, so nothing jumps.
             ZStack(alignment: .top) {
@@ -153,6 +198,7 @@ struct PetMark: View {
     let mood: PetMood
     var level = 0.7
     var height = 34.0
+    var fuel = PetFuel()
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -164,6 +210,7 @@ struct PetMark: View {
             var pose = PetPose(mood: mood, form: PetForm.of(mood, level: level), level: level)
             pose.still = true
             pose.bare = true
+            pose.fuel = fuel
             pose.dark = scheme == .dark
             context.translateBy(x: room, y: room)
             context.scaleBy(x: scale, y: scale)
