@@ -100,7 +100,11 @@ final class Panel: NSPanel {
         window.isMovableByWindowBackground = false
         window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
         window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
-        item.button?.image = NSImage(systemSymbolName: "waveform.path.ecg", accessibilityDescription: "Bench")
+        // The app's own face, so the way back to the window is recognized among the other icons.
+        let mark = (Brand.face.copy() as? NSImage) ?? Brand.face
+        mark.size = NSSize(width: 19, height: 19)
+        mark.accessibilityDescription = "Bench"
+        item.button?.image = mark
         let menu = NSMenu()
         for (title, action) in [("Open Bench", #selector(openDashboard)), ("Edit Configuration…", #selector(edit)), ("Recenter", #selector(recenter)),
                                 ("Quit Bench", #selector(quit))] {
@@ -143,6 +147,12 @@ final class Panel: NSPanel {
     func machineMenu(_ event:NSEvent) {
         if !Connections.demo { remote.aliases = Remote.aliases() }
         let menu = NSMenu()
+        // The window is one click from the pet, not only from the menu bar.
+        let whole = menu.addItem(withTitle:"Open Bench",action:#selector(openDashboard),keyEquivalent:"")
+        whole.target = self
+        menu.addItem(.separator())
+        let heading = menu.addItem(withTitle:"Show on the desktop",action:nil,keyEquivalent:"")
+        heading.isEnabled = false
         for host in [""] + remote.machines {
             let entry = menu.addItem(withTitle:host.isEmpty ? "This Mac" : host,action:#selector(setWidgetMachine(_:)),keyEquivalent:"")
             entry.target = self
@@ -191,6 +201,7 @@ final class Panel: NSPanel {
         WandbSync.shared.tick()
         remote.saveRunMetrics = config.remoteHistoryDays > 0
         remote.pollIfNeeded(dashboard:model.active)
+        remote.refreshBoard(RunForecasts.shared.estimates)
         guard !busy else { return }
         reload()
         if !invalid { RemoteRecorder.shared.maintain() }

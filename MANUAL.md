@@ -10,7 +10,7 @@ features need Python 3 on the SSH host.
 
 The desktop card starts on This Mac. When connected through WSL, click
 Windows for the whole PC or WSL for the Linux environment. For other SSH
-machines use the remote tab. Right-click to choose another saved host. The host selection is shared with the dashboard. Returning to This Mac
+machines use the remote tab. Right-click to open the Bench window or to choose another saved host. The host selection is shared with the dashboard. Returning to This Mac
 keeps the remote available in the dashboard. Click outside the tabs to open
 the overview or remote details. Drag the card to move it.
 
@@ -31,8 +31,8 @@ advice even when banners are off. One notification per episode, with a
 15-minute cooldown per category. Click a notification to open Overview.
 No automatic termination or cleanup.
 
-The card sits at desktop level, so ordinary windows cover it. Use the ECG
-icon in the menu bar to edit settings, recenter the panel or quit. Quitting
+The card sits at desktop level, so ordinary windows cover it. Use the flame
+in the menu bar to open the window, edit settings, recenter the panel or quit. Quitting
 saves the position. The local build is ad hoc signed for the machine that
 built it. There is no notarized download.
 
@@ -87,8 +87,13 @@ Settings → Display edits the last four keys without touching the file by
 hand. Nothing there changes what Bench records.
 
 Overview is a column of blocks: running experiments, the machines, the
-history chart and activity. With no remote machine connected, its place is
-a short card that offers to connect one. The chart opens on the GPU. Tick the ones you want and move them with the
+history chart and activity. The machines are a list with one line each:
+this Mac first, then every connected machine, with CPU, memory, GPU, the
+GPU memory that is free and the runs that are going on it. A machine with
+several GPUs shows the busiest one and the most room on any one of them. A
+machine that does not answer says so. Click a line for that machine's page.
+Connect a machine is the last line. Right-click a machine to disconnect it.
+The chart opens on the GPU. Tick the ones you want and move them with the
 arrows. The page scrolls when they do not all fit. The first block opens
 with one sentence: how many runs there are, when the next one finishes,
 and whether any is unconfirmed. With nothing running it names the last run
@@ -281,8 +286,10 @@ without changing system preferences.
 Open Experiments in the sidebar to track local jobs or inspect agent reports.
 Add run, beside the title, holds the ways a run gets there: Track a process,
 Import logs, W&B Cloud, and Copy CLI path for a run or an agent that reports
-by itself. Select a PID in This Mac → Processes and choose Track Run to
-prefill it. Local process
+by itself. Track a process lists what is running on this Mac, the likely
+training processes first and the busiest on top. Pick one and its name and
+process ID are filled in. Search by name or process ID for any other. Select
+a PID in This Mac → Processes and choose Track Run to arrive with it picked. Local process
 usage is sampled while the dashboard is active. Reported progress is
 provided by the submitting agent. Only explicitly tracked jobs are listed.
 
@@ -292,7 +299,8 @@ The cached list reads Ollama manifests and Hugging Face directory names.
 No weights are loaded.
 
 Storage scans common model caches and tracked output folders on demand.
-Add Folder to include a project. Keep leaves a folder out of Old and large.
+Add Folder to include a project. Keep out of Old and large leaves a folder
+off that list.
 Shared blobs and unfinished run directories are excluded automatically.
 Run records and settings live under ~/Library/Application Support/WidgetFramework/Resources.
 See [agent usage](AGENT-USAGE.md) for the bundled JSON CLI and examples.
@@ -307,9 +315,10 @@ local GPU memory. Linux uses NVIDIA SM and per-process memory when reported.
 The Mac sampler exposes process CPU and memory. Local and Linux CPU percentages
 use one core as 100%. No whole-device fallback is used.
 
-While Bench is running, a tracked experiment on the selected host keeps
-monitoring active even with the dashboard closed. Disconnect stops SSH.
-Remote samples normally arrive every 15 seconds. Local samples are stored
+While Bench is running, a tracked experiment on a connected machine keeps
+that machine read even with the dashboard closed. Disconnect stops SSH.
+Samples from the selected machine normally arrive every 15 seconds, and
+from the other connected machines once a minute. Local samples are stored
 roughly every 10 seconds or at the configured interval if slower. Turning
 off the corresponding device history stops automatic archival of new samples.
 Run data lives in Resources/RunHistory/experiments.sqlite under the app support
@@ -323,12 +332,32 @@ samples generate an exit notice without inferring success. Failed connections
 and unavailable counters are not evidence of process exit. Lifecycle state
 persists across launches to avoid repeat notifications.
 
+### Waiting for a machine
+
+An agent can register a run before it starts: what it needs, where, and for
+how long. `monitorctl plan` does that, and AGENT-USAGE.md has the details.
+Such a run is Queued. Bench keeps a board of where there is room and says
+where each waiting run stands: Fits now on a machine, After another run with
+that run's expected finish, Behind a run that is ahead in line, or No room.
+Overview lists the waiting runs in order under the ones that are going, and
+counts them in its first sentence. In Experiments a waiting run's line says
+what it asks for, and opens to its place in line and the full sentence.
+
+Bench starts nothing and writes nothing to a remote machine. Whoever
+registered the run starts it and reports it. The board is made from the
+readings the connected machines already have, so it is current while the
+dashboard is open. `monitorctl capacity` reads the machines afresh every
+time it is asked. A machine that was never connected in Bench is not read
+because a plan names it. An expected finish on the board is an estimate, as everywhere else.
+
 ### Expected finish
 
 Overview and the widget summarize progress. The widget picks the nearest
-expected finish across tracked runs. Experiments lists every run on one
-line: its name, how far it has got or how it ended, and when its record
-last changed. Click a line for its basis, last reading and pace variation,
+expected finish across tracked runs. A run's line on Overview opens to its
+details, with Training curves and Resource history right there and Show in
+Experiments, which goes to that run's line and opens it. Experiments lists
+every run on one line, finished ones included, unless Active narrows it: its
+name, how far it has got or how it ended, and when its record last changed. Click a line for its basis, last reading and pace variation,
 the same bar and facts as on Overview, with the run's note, where it comes
 from, and its actions: training curves, resource history, the W&B link,
 reveal, pause. A run's state is said in plain words, and the pointer over
@@ -565,10 +594,25 @@ A failed Windows
 query leaves a gap without relabeling Linux readings as Windows.
 No WSL settings are changed.
 
-The sidebar lists This Mac and the SSH hosts under Machines. Machine selectors list saved hosts only. Use Add Remote to search for an
-existing literal SSH alias. The CLI hosts command still lists configured aliases. The last selection is remembered. Disconnect
-stops polling. One selected machine refreshes every 15 seconds while the
-dashboard is visible or the widget displays that remote. Use Events to opt into background monitoring for the selected host for this session. 
+The sidebar lists This Mac and every connected machine under Machines, each with a dot that
+is green while it answers. Past six machines the list scrolls. Machine selectors list connected machines only. Add Remote lists the literal
+hosts of ~/.ssh/config, the connected ones first, with a filter. The CLI hosts command still lists configured aliases. The last selection is remembered.
+
+Every connected machine is read, not only the selected one, so a run is confirmed, its ending
+reported and its estimate refreshed on whichever machine it is on. The selected machine
+refreshes every 15 seconds while the dashboard is visible or the widget displays that remote.
+Every other connected machine is read once a minute while the dashboard is visible or while a
+tracked run is on it. A machine that does not answer is
+asked again after one minute, then two, four and eight, and from then on every ten minutes,
+and is read normally again as soon as it answers. Up to 16 machines are read. Disconnect, the
+cross beside a connected machine in Add Remote, takes a machine off the list and stops reading
+it. Its saved history stays. Finding runs automatically still looks at the selected machine and
+this Mac only. Use Events to opt into background monitoring for the selected host for this session.
+
+One PC that runs Windows with Linux inside it is one machine, with one line and one GPU. Its
+page switches between the two views.
+
+
 Overview → Device history compares this Mac (solid line) with the selected
 SSH machine (dashed line). Choose memory, CPU, GPU or remote VRAM and hover
 to compare readings. Memory is a percentage of each device’s own RAM.
@@ -651,13 +695,14 @@ ignores the range causes a safe stop. Cancellation may leave partial files.
 
 Storage reports the selected local drive's capacity separately from the
 folders Bench watches across all drives. Use Add Folder for project or external
-disk folders and Reveal to inspect them. Keep protects an item from the
-list called Old and large, which holds folders of 1 GB or more that have not
-changed for 30 days. A folder marked In use belongs to a run that is still
-going or is shared by several models, and is never on that list. Keep and
-Reveal appear beside a folder's size under the pointer and are
-in its context menu. A kept folder is marked Kept. Bench does not
-automatically remove files.
+disk folders. Each folder is one line: its name and where it is, what it
+contains, how long ago it last changed and its size. Click a line for the
+full path, the runs that write there, and its two actions: Reveal in Finder,
+and Keep out of Old and large. That list holds folders of 1 GB or more that
+have not changed for 30 days. A folder marked In use belongs to a run that
+is still going or is shared by several models, and is never on that list.
+Both actions are in the line's context menu too. A kept folder is marked
+Kept. Bench does not automatically remove files.
 
 ## Transfers and events
 

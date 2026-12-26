@@ -37,9 +37,11 @@ monitorctl finish ID EXIT_CODE
 monitorctl training ID [PATH [SSH_ALIAS]]
 monitorctl pause ID START | resume ID START
 monitorctl report ID STATE [--name NAME] [--pid PID] [--folder PATH] [--progress 0-100] [--note TEXT]
+monitorctl plan ID [--name NAME] [--host SSH_ALIAS|any] [--gpus N] [--vram MIB|NG] [--hours H] [--priority N] [--owner WHO] [--note TEXT]
+monitorctl capacity [SSH_ALIAS ...]
 monitorctl watch PATH | unwatch PATH | keep PATH | unkeep PATH
 monitorctl port PORT | unport PORT
-States: queued running paused completed failed cancelled. Report changes metadata only.
+States: queued running paused completed failed cancelled. Report and plan change metadata only. Nothing is launched.
 """
 do {
     let args = Array(CommandLine.arguments.dropFirst())
@@ -142,6 +144,69 @@ do {
         }
         let note = [run.note.map { String($0.prefix(470)) }, "Exit code: " + String(code)].compactMap { $0 }.joined(separator:" · ")
         try output(registry.report(run.id,state:code == 0 ? "completed" : "failed",note:note))
+    case "plan":
+        // A run that waits for a machine: what it needs, where, for how long. Given again with
+        // the same ID it changes the plan. Starting the run is `report ID running`.
+        guard args.count >= 2, args.count % 2 == 0 else { throw ResourceError(help) }
+        var options = [String: String]()
+        for index in stride(from: 2, to: args.count, by: 2) {
+            guard ["--name","--host","--gpus","--vram","--hours","--priority","--owner","--note"].contains(args[index]),
+                  options[args[index]] == nil else { throw ResourceError(help) }
+            options[args[index]] = args[index + 1]
+        }
+        var host: String?? = nil
+        if let named = options["--host"] {
+            guard named == "any" || Remote.aliases().contains(named) else { throw ResourceError("Unknown host. See monitorctl hosts, or use any.") }
+            host = named == "any" ? .some(nil) : .some(named)
+        }
+        var vram: Int?
+        if let text = options["--vram"]?.uppercased() {
+            // Plain MiB, or gigabytes with a G: 20000, 24G, 23.5GB.
+            let digits = text.prefix { $0.isNumber || $0 == "." }, unit = text.dropFirst(digits.count)
+            guard let amount = Double(digits), amount > 0, ["","M","MB","MIB","G","GB","GIB"].contains(String(unit)) else {
+                throw ResourceError("Give --vram in MiB, or in gigabytes as 24G")
+            }
+            vram = Int((unit.hasPrefix("G") ? amount * 1024 : amount).rounded())
+        }
+        let gpus = options["--gpus"].flatMap(Int.init), priority = options["--priority"].flatMap(Int.init)
+        let hours = options["--hours"].flatMap(Double.init)
+        guard (gpus != nil) == (options["--gpus"] != nil), (priority != nil) == (options["--priority"] != nil),
+              (hours != nil) == (options["--hours"] != nil), hours.map({ $0.isFinite && $0 > 0 }) ?? true else { throw ResourceError("Invalid number") }
+        try output(registry.plan(args[1], name: options["--name"], host: host, gpus: gpus, vramMiB: vram,
+                                 seconds: hours.map { max(60, $0 * 3600) }, priority: priority, owner: options["--owner"], note: options["--note"]))
+    case "capacity":
+        // Every machine named, or else the ones connected in the app and the ones a tracked run is
+        // on. A host is not read because a plan names it. Each is read once, side by side.
+        let runs = try registry.experiments()
+        let known = Remote.aliases()
+        var hosts = Array(args.dropFirst())
+        if hosts.isEmpty {
+            // This executable sits in the app's bundle, so these are the app's own saved machines.
+            hosts = UserDefaults.standard.stringArray(forKey: "savedSSH") ?? []
+            hosts += runs.filter { $0.state == "running" || $0.state == "paused" }.compactMap(\.remoteHost)
+            hosts = hosts.filter(known.contains)
+        }
+        var seen = Set<String>()
+        hosts = hosts.filter { seen.insert($0).inserted }
+        guard !hosts.isEmpty, hosts.count <= 16, hosts.allSatisfy(known.contains) else {
+            throw ResourceError(hosts.isEmpty ? "No machine to read. Name an SSH alias, or connect one in Bench." : "Unknown host, or more than 16. See monitorctl hosts.")
+        }
+        var readings = [Capacity.Reading?](repeating: nil, count: hosts.count)
+        let lock = NSLock()
+        DispatchQueue.concurrentPerform(iterations: hosts.count) { index in
+            let host = hosts[index]
+            let tracked = runs.filter { $0.remoteHost == host && ($0.state == "running" || $0.state == "paused") }.compactMap(\.remotePID)
+            let reading: Capacity.Reading
+            do { reading = Capacity.Reading(host: host, snapshot: try Remote.read(host, tracked: tracked)) }
+            catch {
+                let said = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+                reading = Capacity.Reading(host: host, snapshot: nil, error: String(said.prefix(160)))
+            }
+            lock.lock(); readings[index] = reading; lock.unlock()
+        }
+        var forecasts = [String: Forecast]()
+        for run in runs where run.state == "running" { forecasts[run.id] = registry.forecast(run) }
+        try output(Capacity.board(readings.compactMap { $0 }, runs: runs, forecasts: forecasts))
     case "report":
         guard args.count >= 3, args.count % 2 == 1 else { throw ResourceError(help) }
         var options = [String: String]()

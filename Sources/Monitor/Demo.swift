@@ -22,7 +22,11 @@ enum Demo {
         let now = Int(Date().timeIntervalSinceReferenceDate), unix = Int(Date().timeIntervalSince1970), day = 86400
         return decode("""
         [{"id":"demo-vit","name":"ViT-B/16 fine-tune","state":"running","updated":\(now - 40),"startedAt":\(now - 7800),"progress":64,
-          "note":"Epoch 13 of 20. Validation accuracy 81.4%."},
+          "note":"Epoch 13 of 20. Validation accuracy 81.4%.","remoteHost":"gpu-box","remotePID":28114,"remoteIdentity":"demo-1"},
+         {"id":"demo-ablation","name":"Ablation · no augmentation","state":"queued","updated":\(now - 1500),
+          "plan":{"host":"gpu-box","gpus":1,"vramMiB":20480,"seconds":10800,"priority":0,"owner":"agent-a","registered":\(now - 1500)}},
+         {"id":"demo-eval-12","name":"Evaluation · checkpoint 12","state":"queued","updated":\(now - 600),
+          "plan":{"gpus":1,"vramMiB":4096,"seconds":1500,"priority":0,"owner":"agent-b","registered":\(now - 600)}},
          {"id":"demo-lora-16","name":"LoRA rank sweep · r=16","state":"completed","updated":\(now - day - 900),"startedAt":\(now - day - 9000),
           "finishedAt":\(now - day - 900),"cloud":{"path":"demo-lab/adapters/k3x9p2aq","name":"lora-r16","state":"finished","created":\(unix - day - 9000)}},
          {"id":"demo-lora-8","name":"LoRA rank sweep · r=8","state":"completed","updated":\(now - day - 11000),"startedAt":\(now - day - 19000),
@@ -34,6 +38,41 @@ enum Demo {
          {"id":"demo-eval","name":"Nightly evaluation","state":"completed","updated":\(now - 6 * day),"startedAt":\(now - 6 * day - 1300),
           "finishedAt":\(now - 6 * day)}]
         """)
+    }
+
+    // The made-up machines: one card that is mostly taken, and a pair of cards of which one is free.
+    static let hosts = ["gpu-box", "lab-a6000"]
+    static func readings(now: Date = Date()) -> [String: RemoteSnapshot] {
+        let at = Int(now.timeIntervalSince1970)
+        let box: RemoteSnapshot = decode("""
+        {"host":"gpu-box","cpu":41,"ram":68719476736,"ramUsed":23622320128,"disk":2000000000000,"diskFree":812000000000,
+         "hardware":{"system":"Linux","kernel":"6.8.0","processor":"AMD Ryzen 9 7950X","threads":32},
+         "gpus":[{"name":"RTX 4090","utilization":93,"used":17920,"total":24564,"temperature":71}],
+         "jobs":[{"identity":"demo-1","pid":28114,"name":"python3.12","memory":9420000000,"gpuMiB":17240,"elapsed":7800}],
+         "timestamp":\(at)}
+        """)
+        let lab: RemoteSnapshot = decode("""
+        {"host":"lab-a6000","cpu":22,"ram":137438953472,"ramUsed":44023414784,"disk":4000000000000,"diskFree":1730000000000,
+         "hardware":{"system":"Linux","kernel":"6.5.0","processor":"Intel Xeon w7-3465X","threads":56},
+         "gpus":[{"name":"RTX A6000","utilization":88,"used":38200,"total":49140,"temperature":74},
+                 {"name":"RTX A6000","utilization":0,"used":310,"total":49140,"temperature":41}],
+         "jobs":[{"identity":"demo-9","pid":51377,"name":"python3.11","memory":21300000000,"gpuMiB":37800,"elapsed":51000}],
+         "timestamp":\(at)}
+        """)
+        return ["gpu-box": box, "lab-a6000": lab]
+    }
+    // The run that is going has a pace, so the page says when it ends and a run that waits for it can be told.
+    static func forecast(_ run: Experiment, now: Date = Date()) -> Forecast? {
+        guard run.state == "running", let began = run.startedAt, let progress = run.progress, progress > 0 else { return nil }
+        let share = Double(progress) / 100, elapsed = now.timeIntervalSince(began)
+        let samples = (0...20).map { Forecast.Sample(Double($0) * elapsed / 20, Double($0) * share / 20) }
+        return Forecast.estimate(samples, observed: now.addingTimeInterval(-40), basis: "epochs")
+    }
+    // Where the waiting runs stand on those machines.
+    static func board(_ runs: [Experiment], _ readings: [String: RemoteSnapshot], now: Date = Date()) -> Capacity {
+        var forecasts = [String: Forecast]()
+        for run in runs { forecasts[run.id] = forecast(run, now: now) }
+        return Capacity.board(hosts.map { Capacity.Reading(host: $0, snapshot: readings[$0]) }, runs: runs, forecasts: forecasts, now: now)
     }
 
     static var processes: [ProcessUsage] {

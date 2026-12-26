@@ -106,7 +106,7 @@ struct ResourcesView: View {
     @State private var drive = ""
     @State private var drives = [Drive]()
     @State private var storageOrder = 0
-    @State private var hoveredItem: String?
+    @State private var openItem: String?
     @State private var runs = [Experiment]()
     @State private var selectedKeys = [String]()
     private var selection:[Experiment] {
@@ -127,8 +127,9 @@ struct ResourcesView: View {
     @State private var linkCloud:Experiment?
     @ObservedObject private var cloud = WandbSync.shared
     @ObservedObject private var forecasts = RunForecasts.shared
-    // A capture meant to be shared starts on every run, so the page shows more than the one that is active.
-    @State private var allRuns = Demo.on
+    // Every run is listed unless the owner narrows it. Hiding the finished ones whenever one is
+    // running made them look gone.
+    @State private var allRuns = true
     // Still going, as far as Bench knows. A lost connection does not take a run off this list.
     private func active(_ run:Experiment) -> Bool {
         ["running","queued","paused"].contains(run.state) && remote.status(run) != "ended"
@@ -149,10 +150,23 @@ struct ResourcesView: View {
     @State private var forecastDetail:String? = CommandLine.arguments.contains("--check-forecast")
         && CommandLine.arguments.contains("--check") ? forecastFixtures()[1].historyKey : nil
     @State private var importingLog = false
-    @State private var trainingRun:Experiment?
     @State private var name = ""
     @State private var pid = ""
     @State private var folder = ""
+    @State private var processQuery = ""
+    // The processes offered for tracking: what was searched for, or else what looks like a run
+    // (an interpreter or a trainer), the busiest first.
+    private var trackable: [ProcessUsage] {
+        let all = model.sample.processes
+        let wanted = processQuery.trimmingCharacters(in:.whitespaces)
+        let likely = ["python","torch","train","accelerate","jupyter","mlx","llama","ollama","node","julia","ray"]
+        let pool = wanted.isEmpty ? all.filter { task in likely.contains { task.name.lowercased().contains($0) } }
+            : all.filter { $0.name.localizedCaseInsensitiveContains(wanted) || String($0.pid) == wanted }
+        let ranked = (pool.isEmpty && wanted.isEmpty ? all : pool).sorted {
+            ($0.cpu ?? 0) != ($1.cpu ?? 0) ? ($0.cpu ?? 0) > ($1.cpu ?? 0) : ($0.bytes ?? 0) > ($1.bytes ?? 0)
+        }
+        return Array(ranked.prefix(6))
+    }
     @State private var confirming: Experiment?
     private let registry = Registry.shared
     private var candidates: [InventoryItem] { inventory.items.filter { $0.reason != nil } }
@@ -255,6 +269,11 @@ struct ResourcesView: View {
                 }
                 }
             }.enter([String(tab),tab == 1 ? String(downloads.page) : "",tab == 0 ? "" : downloads.machine])
+        }.onReceive(model.$focusRun.compactMap { $0 }) { key in
+            // Sent here from another page: that run's line is the open one.
+            model.focusRun = nil
+            allRuns = true
+            forecastDetail = key
         }.onReceive(model.$pageAction.compactMap { $0 }) { action in
             // The action beside the page's title lands here, where the sheets are.
             model.pageAction = nil
@@ -283,8 +302,6 @@ struct ResourcesView: View {
             WandbSheet(host:remote.selected,sync:cloud)
         }.sheet(isPresented:$importingLog) {
             LogImporter(run:nil,hosts:remote.machines) { refresh(); remote.loadRuns() }
-        }.sheet(item:$trainingRun) { run in
-            CompareRuns(runs:[run],training:true,remote:remote).environment(\.benchPalette,palette)
         }.sheet(isPresented:$model.comparing) {
             CompareRuns(runs:selection,remote:remote).environment(\.benchPalette,palette)
         }.sheet(isPresented: $downloads.presenting) {
@@ -327,14 +344,55 @@ struct ResourcesView: View {
                 do { try await Task.sleep(nanoseconds:30_000_000_000) } catch { return }
             }
         }.sheet(isPresented: $editing) {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Track a local experiment").font(.headline)
-                TextField("Run name", text: $name)
-                TextField("Running process ID", text: $pid)
-                Button(folder.isEmpty ? "Select output folder…" : folder) { choose { folder = $0 } }
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Track a running process").font(.title3.weight(.semibold))
+                Text("Pick the process of your run. Bench follows it, estimates when it will finish and tells you when it ends.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                // What is running on this Mac, the likely ones first, so nobody has to go and look
+                // a process number up.
+                ResourceSearch(prompt:"Search by name or process ID",query:$processQuery)
+                let found = trackable
+                VStack(spacing:0) {
+                    if found.isEmpty {
+                        Text(model.sample.processes.isEmpty ? "Reading the processes on this Mac…" : "No process matches.")
+                            .font(.callout).foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,9).padding(.horizontal,10)
+                    }
+                    ForEach(found) { task in
+                        let picked = pid == String(task.pid)
+                        Button {
+                            pid = String(task.pid)
+                            if name.isEmpty || trackable.contains(where: { $0.name == name }) { name = task.name }
+                        } label: {
+                            HStack(spacing:10) {
+                                Image(systemName:picked ? "largecircle.fill.circle" : "circle").foregroundStyle(picked ? Color.primary : Color.secondary)
+                                Text(task.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                                Spacer(minLength:6)
+                                Text("PID " + String(task.pid)).foregroundStyle(.secondary)
+                                Text(task.cpu.map { String(format:"%.0f%% CPU",$0) } ?? "—").frame(width:74,alignment:.trailing)
+                                Text(task.bytes.map { sizeText(Int64($0)) } ?? "—").frame(width:74,alignment:.trailing)
+                            }.font(.callout).monospacedDigit().padding(.horizontal,10).frame(height:30).contentShape(Rectangle())
+                        }.buttonStyle(RowButton(reach:0)).accessibilityAddTraits(picked ? .isSelected : [])
+                    }
+                }.padding(.vertical,3).background(Color.primary.opacity(0.04),in:RoundedRectangle(cornerRadius:10,style:.continuous))
+                HStack(spacing:10) {
+                    Text("Name").frame(width:92,alignment:.leading).foregroundStyle(.secondary)
+                    TextField("What to call this run", text: $name).textFieldStyle(.plain)
+                        .padding(.horizontal,10).frame(height:30).background(Color.primary.opacity(0.055),in:RoundedRectangle(cornerRadius:8,style:.continuous))
+                }
+                HStack(spacing:10) {
+                    Text("Process ID").frame(width:92,alignment:.leading).foregroundStyle(.secondary)
+                    TextField("Filled in when you pick a process", text: $pid).textFieldStyle(.plain)
+                        .padding(.horizontal,10).frame(height:30).background(Color.primary.opacity(0.055),in:RoundedRectangle(cornerRadius:8,style:.continuous))
+                }
+                HStack(spacing:10) {
+                    Text("Output folder").frame(width:92,alignment:.leading).foregroundStyle(.secondary)
+                    Button(folder.isEmpty ? "Choose…" : (folder as NSString).abbreviatingWithTildeInPath) { choose { folder = $0 } }
+                        .buttonStyle(BenchButton()).help(folder.isEmpty ? "Optional" : folder)
+                    Text("Optional. Its logs give the progress.").font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                }
                 HStack {
                     Spacer()
-                    Button("Cancel") { editing = false }.keyboardShortcut(.cancelAction)
+                    Button("Cancel") { editing = false }.keyboardShortcut(.cancelAction).buttonStyle(BenchButton(quiet:true))
                     Button("Track") {
                         do {
                             try registry.report(UUID().uuidString, name: name, state: "running",
@@ -343,9 +401,9 @@ struct ResourcesView: View {
                             refresh()
                         } catch { self.error = error.localizedDescription }
                         editing = false
-                    }.keyboardShortcut(.defaultAction).disabled(name.isEmpty || Int32(pid) == nil)
+                    }.keyboardShortcut(.defaultAction).disabled(name.isEmpty || Int32(pid) == nil).buttonStyle(BenchButton(primary:true))
                 }
-            }.padding(24).frame(width: 430)
+            }.padding(22).frame(width: 520).background(Paper()).onDisappear { processQuery = "" }
         }.alert("Change experiment process?", isPresented: Binding(get: { confirming != nil },
             set: { if !$0 { confirming = nil } }), presenting: confirming) { run in
                 Button("Cancel", role: .cancel) {}
@@ -369,9 +427,11 @@ struct ResourcesView: View {
         let open = forecastDetail == run.historyKey
         let marked = selectedKeys.contains(run.historyKey)
         let dot: Color = status == "failed" ? Color(red:0.78,green:0.27,blue:0.27) : status == "completed" ? Color.sage
-            : going ? tone.color(palette) : Color.secondary.opacity(0.55)
+            : going && run.state != "queued" ? tone.color(palette) : Color.secondary.opacity(0.55)
         var said = [String]()
-        if going {
+        if run.state == "queued" {
+            said.append((run.plan ?? RunPlan(registered:run.updated)).line)
+        } else if going {
             if let forecast { said.append(forecast.line(now:now,alive:alive,fields:model.appearance.runLine,compact:true)) }
             else {
                 if let progress = run.progress { said.append("\(progress)%") }
@@ -426,6 +486,13 @@ struct ResourcesView: View {
     private func runDetail(_ run: Experiment, forecast: Forecast?, alive: Bool, now: Date, color: Color) -> some View {
         let task = model.sample.processes.first { $0.pid == run.pid && $0.start == run.start }
         return VStack(alignment:.leading,spacing:11) {
+            // Where a waiting run stands, first: whether there is room for it now, or what it waits for.
+            if run.state == "queued", let entry = remote.board?.queue.first(where: { $0.run == run.id }) {
+                HStack(spacing:8) {
+                    Text(entry.position == 1 ? "First in line" : "Number \(entry.position) in line").fontWeight(.medium)
+                    Text(entry.line).foregroundStyle(entry.fits != nil ? Color.primary : Color.secondary).lineLimit(2)
+                }.font(.callout)
+            }
             RunDetails(run:run,forecast:forecast,alive:alive,now:now,alerts:model.notifications,color:color,note:false,ended:!active(run))
             if let note = run.note { Text(note).font(.callout).lineLimit(3).textSelection(.enabled) }
             HStack(spacing:10) {
@@ -454,8 +521,12 @@ struct ResourcesView: View {
                     Text("Local  " + job.localText)
                 }.font(.callout).monospacedDigit()
             }
-            HStack(spacing:8) {
-                Button("Training curves") { trainingRun = run }
+            // A run that has not started has no curves or history yet, and Bench does not start it.
+            if run.state == "queued" {
+                Text("Bench starts nothing. Whoever registered this run starts it when there is room, and can change or withdraw it until then.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else { HStack(spacing:8) {
+                Button("Training curves") { model.curvesRun = run }
                 if run.cloud?.id != run.id {
                     Button { model.historyRun = run } label: { Label("Resource history",systemImage:"chart.xyaxis.line") }
                 }
@@ -473,7 +544,7 @@ struct ResourcesView: View {
                 if task != nil && ["running","paused"].contains(run.state) {
                     Button(run.state == "paused" ? "Resume…" : "Pause…") { confirming = run }
                 }
-            }.buttonStyle(BenchButton())
+            }.buttonStyle(BenchButton()) }
         }.padding(.leading,42).padding(.trailing,30).padding(.top,6).padding(.bottom,13)
     }
 
@@ -587,50 +658,29 @@ struct ResourcesView: View {
                           items:folders.map(\.0)) { folders[$0].1() }
             }
             if inventory.incomplete { Text("Partial scan · review disabled. Check permissions or select a smaller folder.").foregroundStyle(.orange) }
-            List(visibleItems) { item in
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(item.path.hasSuffix("/blobs") ? (item.path.contains("/.ollama/") ? "Ollama · shared blobs" : "Shared blobs") : (item.path as NSString).lastPathComponent).font(.headline).lineLimit(1)
-                        Text((item.path as NSString).deletingLastPathComponent).font(.caption).truncationMode(.middle).lineLimit(1)
-                            .foregroundStyle(.secondary).help(item.path)
-                        HStack {
-                            Text("\(item.files) files")
-                            if let date = item.latest { Text(date, style: .date) }
-                            if let reason = item.reason { Text(reason).foregroundStyle(.orange) }
-                            if item.protected {
-                                Label("In use", systemImage: "lock")
-                                    .help("Used by a run that is still going, or shared by several models. It is never listed under Old and large.")
-                            }
-                            if settings.keep.contains(item.path) { Label("Kept", systemImage: "pin.fill") }
-                        }.font(.caption)
-                        if !item.runs.isEmpty { Text("Runs · " + item.runs.joined(separator: ", ")).font(.caption).lineLimit(1) }
-                        HStack {
-                            if item.checkpointBytes > 0 { Text("Weights " + sizeText(item.checkpointBytes)) }
-                            if item.archiveBytes > 0 { Text("Archives " + sizeText(item.archiveBytes)) }
-                            if item.logBytes > 0 { Text("Logs " + sizeText(item.logBytes)) }
-                        }.font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    // What can be done with a folder comes up under the pointer, beside its size, so
-                    // the sizes stay in one column at the edge. The context menu has both actions too.
-                    let kept = settings.keep.contains(item.path), over = hoveredItem == item.path
-                    HStack(spacing:8) {
-                        Button(kept ? "Stop keeping" : "Keep") { keep(item.path) }.disabled(scanning)
-                            .help(kept ? "Let this folder be listed under Old and large again" : "Leave this folder out of Old and large")
-                        reveal(item.path)
-                    }.opacity(over ? 1 : 0).allowsHitTesting(over).accessibilityHidden(!over)
-                    Text(sizeText(item.bytes)).monospacedDigit().frame(minWidth:86,alignment:.trailing)
-                }.padding(.vertical, 6).buttonStyle(BenchButton()).listRowBackground(Color.clear)
-                    .contentShape(Rectangle())
-                    .onHover { inside in
-                        if inside { hoveredItem = item.path } else if hoveredItem == item.path { hoveredItem = nil }
-                    }
-                    .contextMenu {
-                        Button(settings.keep.contains(item.path) ? "Stop keeping" : "Keep out of Old and large") { keep(item.path) }.disabled(scanning)
-                        Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: item.path)]) }
-                    }
-            }.listStyle(.plain).scrollContentBackground(.hidden).padding(.horizontal,8).benchSurface()
-            .overlay { if visibleItems.isEmpty && !scanning { Text("No matching items").foregroundStyle(.secondary) } }
+            // One folder on one line, as a run or a model is, under a row that names the columns.
+            // What else there is to say about it, and what can be done with it, opens under the line.
+            let items = visibleItems
+            VStack(spacing:0) {
+                HStack(spacing:10) {
+                    Text("FOLDER")
+                    Spacer(minLength:6)
+                    Text("CONTAINS").frame(width:190,alignment:.leading)
+                    Text("LAST CHANGE").frame(width:84,alignment:.trailing)
+                    Text("SIZE").frame(width:80,alignment:.trailing)
+                    Color.clear.frame(width:9,height:1)
+                }.font(.caption.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1).padding(.horizontal,22).frame(height:34)
+                SheetRule(margin:0)
+                ScrollView {
+                    LazyVStack(spacing:0) {
+                        ForEach(items) { item in
+                            folderRow(item,first:item.id == items.first?.id)
+                            if item.id != items.last?.id { Divider().padding(.leading,10) }
+                        }
+                    }.padding(.horizontal,12).padding(.vertical,4)
+                }
+            }.benchSurface()
+            .overlay { if items.isEmpty && !scanning { Text(review ? "Nothing old and large." : "No matching folders").foregroundStyle(.secondary) } }
             HStack {
                 if scanning { ProgressView().controlSize(.small) }
                 if let scanned { Text("Scanned \(scanned, style: .time)") }
@@ -664,6 +714,68 @@ struct ResourcesView: View {
         return parts.filter { $0.bytes > 0 }
     }
 
+    private func mark(_ word: String, _ symbol: String, _ color: Color) -> some View {
+        Label(word,systemImage:symbol).labelStyle(.titleAndIcon).font(.caption.weight(.medium)).foregroundStyle(color).fixedSize()
+    }
+    private func folderRow(_ item: InventoryItem, first: Bool) -> some View {
+        let name = item.path.hasSuffix("/blobs") ? (item.path.contains("/.ollama/") ? "Ollama · shared blobs" : "Shared blobs")
+            : (item.path as NSString).lastPathComponent
+        let parent = ((item.path as NSString).deletingLastPathComponent as NSString).abbreviatingWithTildeInPath
+        let kept = settings.keep.contains(item.path)
+        let open = openItem == item.path || (checkDetails && openItem == nil && first)
+        var holds = [String]()
+        if item.checkpointBytes > 0 { holds.append("Weights " + sizeText(item.checkpointBytes)) }
+        if item.archiveBytes > 0 { holds.append("Archives " + sizeText(item.archiveBytes)) }
+        if item.logBytes > 0 { holds.append("Logs " + sizeText(item.logBytes)) }
+        if holds.isEmpty { holds.append("\(item.files) files") }
+        let since: Double? = item.latest.map { max(0,Date().timeIntervalSince($0)) }
+        let ago: String = since.map { $0 < 86400 ? "today" : "\(Int($0/86400))d ago" } ?? "—"
+        return VStack(alignment:.leading,spacing:0) {
+            Button { openItem = open ? nil : item.path } label: {
+                HStack(spacing:10) {
+                    Text(name).fontWeight(.medium).lineLimit(1).truncationMode(.middle).layoutPriority(1)
+                    Text(parent).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength:6)
+                    // A state is said in a word, and only when there is one.
+                    if item.reason != nil { mark("Old and large","clock",.orange) }
+                    else if item.protected { mark("In use","lock",.secondary) }
+                    if kept { mark("Kept","pin.fill",.secondary) }
+                    Text(holds.joined(separator:" · ")).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                        .frame(width:190,alignment:.leading)
+                    Text(ago).font(.callout).monospacedDigit().foregroundStyle(.secondary).lineLimit(1).frame(width:84,alignment:.trailing)
+                    Text(sizeText(item.bytes)).monospacedDigit().lineLimit(1).frame(width:80,alignment:.trailing)
+                    Image(systemName:"chevron.down").rotationEffect(.degrees(open ? 180 : 0)).font(.caption).foregroundStyle(.tertiary)
+                }.padding(.horizontal,10).frame(height:38).contentShape(Rectangle())
+            }.buttonStyle(RowButton(reach:0)).help(open ? "Hide the details" : item.path)
+                .accessibilityValue(open ? "Details shown" : "Details hidden")
+            if open {
+                VStack(alignment:.leading,spacing:9) {
+                    Text(item.path).font(.callout).foregroundStyle(.secondary).lineLimit(2).truncationMode(.middle).textSelection(.enabled)
+                    HStack(spacing:6) {
+                        Text("\(item.files) files")
+                        if let date = item.latest { Text("· last changed"); Text(date,style:.date) }
+                        if !item.runs.isEmpty { Text("· runs: " + item.runs.joined(separator:", ")).lineLimit(1).truncationMode(.tail) }
+                    }.font(.callout)
+                    if let reason = item.reason {
+                        Text(reason + ". Bench never deletes anything. Reveal it and decide in Finder.").font(.callout).foregroundStyle(.orange)
+                    } else if item.protected {
+                        Text("In use: a run that is still going writes here, or several models share it. It is never listed under Old and large.")
+                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                    }
+                    HStack(spacing:8) {
+                        Button { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath:item.path)]) } label: {
+                            Label("Reveal in Finder",systemImage:"folder")
+                        }
+                        Button(kept ? "Stop keeping" : "Keep out of Old and large") { keep(item.path) }.disabled(scanning)
+                            .help(kept ? "Let this folder be listed under Old and large again" : "Never list this folder under Old and large")
+                    }.buttonStyle(BenchButton())
+                }.padding(.horizontal,10).padding(.top,2).padding(.bottom,12)
+            }
+        }.contextMenu {
+            Button(kept ? "Stop keeping" : "Keep out of Old and large") { keep(item.path) }.disabled(scanning)
+            Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: item.path)]) }
+        }
+    }
     private func keep(_ path: String) {
         change { settings in
             if settings.keep.contains(path) { settings.keep.removeAll { $0 == path } }

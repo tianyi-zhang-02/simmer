@@ -86,6 +86,67 @@ For persistent changes, watch/unwatch add or remove a folder, keep/unkeep
 pin or unpin a path from review, and port/unport change localhost discovery.
 These settings do not move or delete any files.
 
+## Planning ahead and finding room
+
+Several agents can share the same machines if each one says what it is
+about to run before it runs it. A plan is a record on this Mac. It launches
+nothing and writes nothing to a remote machine.
+
+```sh
+./monitorctl plan sweep-7 --name "LoRA sweep 7" --host gpu-box --vram 20G --hours 3 --owner agent-a
+./monitorctl plan sweep-7 --vram 16G --priority 5
+./monitorctl plan eval-12 --host any --vram 4096 --hours 0.5
+./monitorctl capacity
+./monitorctl capacity gpu-box
+```
+
+- `plan ID` registers a waiting run, in state queued, or changes one. Only
+  the options given change. `--host` is an SSH alias from `monitorctl hosts`
+  or `any`. `--vram` is what the run needs on each GPU, in MiB or as `24G`.
+  Leave it out for a run that needs a GPU to itself. A GPU counts as free
+  for such a run only while under a tenth of its memory is in use and it is
+  nearly idle, which a machine with a desktop on it rarely is, so give
+  `--vram` where you can. `--gpus` defaults to 1.
+  `--hours` is how long you expect it to take. `--priority` runs from -100
+  to 100 and higher goes first. `--owner` names who registered it. Use one
+  owner name per agent, and do not change another owner's plan.
+- The line is ordered by priority, then by who registered first. Changing a
+  plan keeps its place.
+- `capacity` reads each machine once over SSH and prints one board. With no
+  alias it reads the machines connected in Bench and the ones a tracked run
+  is on. Name an alias to read another host the user authorized.
+  `machines[].gpus[]` has freeMiB and idle for every GPU. `occupants` are
+  the processes that hold GPU memory, with the tracked run and its expected
+  finish where Bench knows them. A machine that could not be read has an
+  error and no GPUs. Nothing is assumed about it.
+- `queue[]` has one entry per waiting run, first in line first. `fits` is
+  the host and GPUs it would take if it started now, after the runs ahead
+  of it were given theirs. Two waiting runs are never shown the same room.
+  Otherwise `waitsFor` names the run it waits for, with `expected` when
+  that run has an estimated finish. `line` says the same in a sentence.
+- A run further back that fits is shown room even while a larger one ahead
+  of it waits. That keeps the hardware busy. Raise a priority if a large run
+  must not be overtaken.
+- Start a run only when `fits` names it. Read `capacity` again immediately
+  before starting: the board is a reading, not a reservation, and an
+  expected finish is an estimate. Never start because an estimate has
+  passed.
+- When you start it, report it under the same ID, and track its process so
+  the board knows which process is yours:
+
+```sh
+./monitorctl report sweep-7 running
+./monitorctl track-remote sweep-7 gpu-box "$REMOTE_PID"
+```
+
+  A run started from a plan holds what it planned for ten minutes while its
+  process is not on the GPU yet. A started run cannot be planned again. Use
+  a new ID for the next one.
+- Withdraw a waiting run with `./monitorctl report ID cancelled`. Do this
+  as soon as the run is no longer wanted, so the room goes to the next one.
+- With several GPUs on one machine the reading does not say which GPU a
+  process is on. The sentence says so when an answer depends on it.
+
 ## Training logs
 
 Use `./monitorctl training ID` to read cached training data for a registered
@@ -129,7 +190,8 @@ Never pass remote PIDs to local report --pid, pause or resume.
 
 Use `./monitorctl track-remote ID SSH_ALIAS PID` to create a local tracking
 record for a visible remote job. The dashboard matches the boot identifier,
-process start time and PID against the latest sample from the selected host.
+process start time and PID against the latest sample from that host, which
+Bench reads while it is connected in the app.
 The runs CLI reads saved metadata only. Use remote to check live status.
 Update progress or terminal state with report and the same ID without --pid.
 Tracking does not change the remote job.

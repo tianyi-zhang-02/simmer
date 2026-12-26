@@ -22,6 +22,8 @@ public struct Experiment: Codable, Identifiable {
     public var remoteHost: String?
     public var remotePID: Int?
     public var remoteIdentity: String?
+    // What it asks for while it waits for a machine, kept after it starts.
+    public var plan: RunPlan?
     public var status: String {
         guard state == "running" || state == "paused" else { return state }
         if let pid {
@@ -100,6 +102,39 @@ public struct Registry {
             run.finishedAt = now
         }
         run.state = state
+        run.updated = now
+        try JSONEncoder().encode(run).write(to: file, options: .atomic)
+        return run
+    }
+
+    // Registers a run that waits for a machine, or changes what it asks for. Only what is given
+    // changes. `host` given as nil inside means whichever machine has room. Nothing is launched.
+    @discardableResult public func plan(_ id: String, name: String? = nil, host: String?? = nil, gpus: Int? = nil, vramMiB: Int? = nil,
+                                        seconds: Double? = nil, priority: Int? = nil, owner: String? = nil, note: String? = nil) throws -> Experiment {
+        guard id.range(of: "^[a-zA-Z0-9_-]{1,80}$", options: .regularExpression) != nil, (note?.count ?? 0) <= 512,
+              (owner?.count ?? 0) <= 64, (1...16).contains(gpus ?? 1), (1...4_000_000).contains(vramMiB ?? 1),
+              (60...7_776_000).contains(seconds ?? 60), (-100...100).contains(priority ?? 0) else {
+            throw ResourceError("Invalid run ID or plan")
+        }
+        if case .some(.some(let alias)) = host, !Remote.valid(alias) { throw ResourceError("Invalid host alias") }
+        try FileManager.default.createDirectory(at: records, withIntermediateDirectories: true)
+        let file = records.appendingPathComponent(id + ".json")
+        let now = Date()
+        var run = Experiment(id: id, name: id, state: "queued", updated: now)
+        if FileManager.default.fileExists(atPath: file.path) {
+            run = try JSONDecoder().decode(Experiment.self, from: Data(contentsOf: file))
+            guard run.state == "queued" else { throw ResourceError("This run has already started or ended. Plan under a new ID.") }
+        }
+        var plan = run.plan ?? RunPlan(registered: now)
+        if let host { plan.host = host }
+        if let gpus { plan.gpus = gpus }
+        if let vramMiB { plan.vramMiB = vramMiB }
+        if let seconds { plan.seconds = seconds }
+        if let priority { plan.priority = priority }
+        if let owner { plan.owner = owner }
+        run.plan = plan
+        if let name { run.name = name }
+        run.note = note ?? run.note
         run.updated = now
         try JSONEncoder().encode(run).write(to: file, options: .atomic)
         return run

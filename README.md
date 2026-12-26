@@ -28,6 +28,9 @@ is built the other way round.
   beside its loss curves.
 - **Agents welcome.** `monitorctl` gives a coding agent the same state as
   JSON. A person still makes the call.
+- **Room for the next run.** Agents register what they are about to run,
+  and one board says which GPU has room now and what each waiting run is
+  waiting for. Bench starts nothing itself.
 
 ## What is in it
 

@@ -72,6 +72,11 @@ public enum Remote {
     public static func valid(_ alias: String) -> Bool {
         alias.range(of: "^[A-Za-z0-9][A-Za-z0-9._-]{0,126}$", options: .regularExpression) != nil
     }
+    // Seconds until a machine that is read in the background is read again, after so many failed
+    // reads in a row: a minute, then twice as long each time, and never more than ten minutes.
+    public static func pause(afterFailures misses: Int) -> Double {
+        min(600, 60 * pow(2, Double(min(max(0, misses), 4))))
+    }
     public static func aliases() -> [String] {
         let file = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".ssh/config")
         let text = (try? String(contentsOf: file, encoding: .utf8)) ?? ""

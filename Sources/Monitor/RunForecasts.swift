@@ -31,7 +31,7 @@ import WidgetCore
     private var due = Date.distantPast
     private var working = false
     private var refreshing = false
-    private var connectedHost = ""
+    private var connectedHosts = Set<String>()
     private var recheck = Set<String>()
     private var sources = [String:Source]()
     private var readings = [String:(basis:String,samples:[Forecast.Sample])]()
@@ -137,17 +137,20 @@ import WidgetCore
     // Discovery already re-reads logs it matched to a process. This covers the rest, such as a
     // log linked by hand or a run an agent registered with an output folder.
     private func refresh(_ runs:[Experiment],_ remote:Connections,_ now:Date) {
-        let connected = remote.available ? remote.selected : ""
-        if connectedHost != connected {
-            connectedHost = connected
-            recheck = Set(sources.compactMap { !connected.isEmpty && $0.value.host == connected ? $0.key : nil })
+        // A machine that answers again has its logs read at once, so the estimate catches up.
+        let connected = Set(sources.values.map(\.host).filter { !$0.isEmpty && remote.fresh($0,now:now) })
+        if connectedHosts != connected {
+            let back = connected.subtracting(connectedHosts)
+            connectedHosts = connected
+            recheck = recheck.filter { key in sources[key].map { connected.contains($0.host) } == true }
+                .union(sources.compactMap { back.contains($0.value.host) ? $0.key : nil })
         }
         guard !refreshing else { return }
         for run in runs {
             let key = run.historyKey
             guard let source = sources[key], !source.path.isEmpty,
                   recheck.contains(key) || (now.timeIntervalSince(source.saved ?? .distantPast) > 75 && now >= (refreshDue[key] ?? .distantPast)),
-                  source.host.isEmpty || (source.host == remote.selected && remote.available) else { continue }
+                  source.host.isEmpty || remote.fresh(source.host,now:now) else { continue }
             recheck.remove(key)
             refreshDue[key] = now.addingTimeInterval(60)
             refreshing = true
@@ -299,6 +302,10 @@ import WidgetCore
     }
 
     // Layout preview only. Real estimates never come from here.
+    // A capture meant to be shared shows the estimates of its stand-in runs.
+    func show(_ made:[String:Forecast]) {
+        if preview { estimates = made }
+    }
     func seed(_ runs:[Experiment],now:Date = Date()) {
         guard preview else { return }
         var next = [String:Forecast]()

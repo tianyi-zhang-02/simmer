@@ -64,6 +64,23 @@ comes with a migration.
   wider margin to leave a color than to enter it, a settling time and a
   least time between changes. Change a threshold there and in its tests
   together. `Monitor/PetArt.swift` only draws what it is told to burn.
+- Nothing depends on which machine is selected except what is on screen.
+  `Connections.fetch(_:)` reads any connected machine and does the same
+  with every reading: confirms the runs on it, raises its alerts, keeps its
+  history. Ask `fresh(host)` and `reading(host)`, not `available` and
+  `snapshot`, whenever the question is about a run or a machine and not
+  about the selected page. A failed reading is never evidence that a run
+  ended. `Remote.pause(afterFailures:)` spaces out a machine that does not
+  answer. Overview lists machines one to a line (`Monitor/Machines.swift`),
+  so three and fifteen look the same.
+- Bench is a noticeboard for the runs that wait, not a scheduler. It starts
+  nothing and writes nothing to a remote machine. `WidgetCore/Capacity.swift`
+  holds the plan a waiting run carries and the board: what each GPU has
+  free, and for each waiting run in order, the room it would take now or
+  what it waits for. A machine that could not be read contributes nothing,
+  and two waiting runs are never shown the same room. Change the rules
+  there and in their tests together. `Connections.refreshBoard` in
+  `Monitor/Workspace.swift` reads only machines the owner connected.
 - Keep estimates and confirmed endings apart.
   `WidgetCore/Forecast.swift` holds the pace estimate and the plan for
   notices. `Monitor/RunForecasts.swift` refreshes logs and schedules the
@@ -103,6 +120,11 @@ comes with a migration.
   that line up. What else there is to say about a thing, and what can be
   done with it, opens under its line. Runs, models and folders work this
   way.
+- Offer what can be picked instead of asking for it to be typed from
+  memory: the processes that are running, the hosts that are configured.
+  Going to a thing shows it in its place with its line open. It does not
+  lay a sheet over the page that was asked for. What is most often wanted of
+  a thing is on the line that first shows it, on whichever page that is.
 
 ## Comparing runs
 
@@ -162,7 +184,11 @@ machine needs a stand-in there, or the check stops. Recognition can misread
 a name, so look at an image before sharing it all the same.
 `--four` renders four runs in the dark appearance.
 `--check-details` opens the first run's details on Overview and one
-model's details in the Library.
+model's details in the Library. `--check-track` captures the two lists a
+thing is picked from: the hosts offered by Add Remote, to
+`.build/add-remote.png`, and the processes offered by Track a process, to
+`.build/track.png`. `--check-queue` opens a waiting run's line in
+Experiments, to `.build/queue.png`.
 `--check-appearance` captures the Settings sheet, on its Display pane when
 `--check-display` is added. `--check-pet` draws every mood of the pet, and a few
 moments of one flame, to `.build/pet-light.png` and `.build/pet-dark.png`.

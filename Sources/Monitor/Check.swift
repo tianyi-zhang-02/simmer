@@ -269,6 +269,42 @@ extension Delegate {
                         NSApp.terminate(nil)
                     }
                 }
+            } else if index == 3 && CommandLine.arguments.contains("--check-track") {
+                // The two places a thing is picked from a list rather than typed from memory:
+                // the hosts offered for connecting, then the processes offered for tracking.
+                @MainActor func picture(_ view: NSView?, _ name: String, _ what: String, _ code: Int32) {
+                    guard let view, let image = view.bitmapImageRepForCachingDisplay(in:view.bounds) else { exit(code) }
+                    view.cacheDisplay(in:view.bounds,to:image)
+                    try! image.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:".build/" + name + ".png"))
+                    self.shareable(what, image)
+                    print(what,view.bounds.size)
+                }
+                self.remote.choosing = true
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.9) {
+                    let popover = NSApp.windows.first { $0.isVisible && $0.className.contains("Popover") }
+                    picture(popover?.contentView,"add-remote","the host list",10)
+                    self.remote.choosing = false
+                    DispatchQueue.main.asyncAfter(deadline:.now()+0.6) {
+                        self.model.pageAction = .trackRun
+                        DispatchQueue.main.asyncAfter(deadline:.now()+0.9) {
+                            picture(self.dashboard?.attachedSheet?.contentView,"track","the track sheet",11)
+                            self.dashboard?.close()
+                            NSApp.terminate(nil)
+                        }
+                    }
+                }
+            } else if index == 3 && CommandLine.arguments.contains("--check-queue") {
+                // A waiting run's line, opened: what it asks for and where it stands.
+                self.model.focusRun = Demo.runs.first { $0.state == "queued" }?.historyKey
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.9) {
+                    guard let view = self.dashboard?.contentView, let image = view.bitmapImageRepForCachingDisplay(in:view.bounds) else { exit(13) }
+                    view.cacheDisplay(in:view.bounds,to:image)
+                    try! image.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:".build/queue.png"))
+                    self.shareable("the waiting run", image)
+                    print("Waiting run",view.bounds.size)
+                    self.dashboard?.close()
+                    NSApp.terminate(nil)
+                }
             } else if index == 3 && CommandLine.arguments.contains("--check-charts") {
                 let data = Data(#"{"id":"check-charts","name":"Training run · preview","state":"completed","updated":0,"remoteHost":"workstation","remotePID":1234,"remoteIdentity":"windows:123"}"#.utf8)
                 self.model.historyRun = try! JSONDecoder().decode(Experiment.self,from:data)

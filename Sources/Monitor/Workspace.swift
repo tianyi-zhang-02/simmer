@@ -28,11 +28,52 @@ import WidgetCore
         pollIfNeeded(dashboard:false)
     }
     func pollIfNeeded(dashboard:Bool) {
-        guard dashboard || background || widgetRemote || watchingExperiments, !selected.isEmpty,
-              Date() >= due, !loading.contains(selected) else { return }
-        let requested = selected
-        due = Date().addingTimeInterval(15)
-        Task { if selected == requested { await fetch() } }
+        let now = Date()
+        if dashboard || background || widgetRemote || watchingExperiments, !selected.isEmpty, now >= due, !loading.contains(selected) {
+            let requested = selected
+            due = now.addingTimeInterval(15)
+            Task { if selected == requested { await fetch(requested) } }
+        }
+        // Every other connected machine is read once a minute while the window is open or a run
+        // on it is followed. With the window closed and no run on a machine, nobody is looking and
+        // it is left alone. One that does not answer is asked less and less often, down to once
+        // in ten minutes, so a machine that is off costs next to nothing.
+        guard !checking else { return }
+        for host in machines.prefix(Self.most) where host != selected {
+            guard dashboard || follows(host), now >= (dues[host] ?? .distantPast), !loading.contains(host) else { continue }
+            dues[host] = now.addingTimeInterval(Remote.pause(afterFailures:misses[host] ?? 0))
+            Task { await fetch(host) }
+        }
+    }
+    // The most machines that are read. The command line's capacity board has the same limit.
+    static let most = 16
+    private var dues = [String:Date]()
+    private var misses = [String:Int]()
+    // A run on this machine is being followed, so the machine is read with the window closed too.
+    func follows(_ host:String) -> Bool {
+        runs.contains { $0.monitoring && $0.remoteHost == host && !endedRuns.contains($0.historyKey) }
+    }
+    // A reading stands for its machine for a while: the selected one is read every 15 seconds, the
+    // others once a minute.
+    func fresh(_ host:String,now:Date = Date()) -> Bool {
+        guard !host.isEmpty, let reading = latest[host], failures[host] == nil else { return false }
+        if Self.demo { return true }
+        return now.timeIntervalSince1970 - reading.timestamp < (host == selected ? 60 : 200)
+    }
+    func reading(_ host:String) -> RemoteSnapshot? { latest[host] }
+    // The machine as its owner chose to look at it: the whole Windows PC, or the Linux inside it.
+    func shown(_ host:String) -> RemoteSnapshot? {
+        guard let reading = latest[host] else { return nil }
+        if host == selected { return windows ? reading.windowsSnapshot : reading }
+        let wide = preferences[host] ?? (checking ? nil : UserDefaults.standard.object(forKey:"windowsView."+host) as? Bool) ?? false
+        return wide ? reading.windowsSnapshot ?? reading : reading
+    }
+    // Stops reading a machine and takes it off the list. Its saved history stays.
+    func forget(_ host:String) {
+        saved.removeAll { $0 == host }
+        if !checking { UserDefaults.standard.set(saved,forKey:"savedSSH") }
+        if selected == host { select("") }
+        latest[host] = nil; failures[host] = nil; dues[host] = nil; misses[host] = nil
     }
     @Published var choosing = false
     @Published var windowsSearch = ""
@@ -43,8 +84,9 @@ import WidgetCore
         let args = CommandLine.arguments
         if Self.demo {
             // Screenshots meant for the public never carry real SSH aliases.
-            aliases = ["gpu-box"]
-            saved = ["gpu-box"]
+            aliases = Demo.hosts
+            saved = Demo.hosts
+            latest = Demo.readings()
             return
         }
         if let i = args.firstIndex(of: "--connect"), i + 1 < args.count, aliases.contains(args[i+1]) {
@@ -88,7 +130,7 @@ import WidgetCore
     var displayed:RemoteSnapshot? { windows ? snapshot?.windowsSnapshot : snapshot }
     var live:Bool { available && (!windows || snapshot?.windows != nil) }
     var windowsMissing:Bool { windows && available && snapshot?.windows == nil }
-    var available: Bool { snapshot != nil && failures[selected] == nil && Date().timeIntervalSince1970 - (snapshot?.timestamp ?? 0) < 60 }
+    var available: Bool { fresh(selected) }
     func select(_ name: String) {
         if !name.isEmpty && !saved.contains(name) {
             saved.append(name)
@@ -99,43 +141,76 @@ import WidgetCore
         selected = name
         UserDefaults.standard.set(name, forKey: "selectedSSH")
     }
-    func fetch() async {
-        let host = selected
+    func fetch() async { await fetch(selected) }
+    // One reading of one connected machine, whichever it is. What follows from a reading is the
+    // same for all of them: the runs on it are confirmed, its alerts are raised, its history kept.
+    func fetch(_ host:String) async {
         guard !host.isEmpty, aliases.contains(host), loading.insert(host).inserted else { return }
         defer { loading.remove(host) }
-        due = Date().addingTimeInterval(15)
+        if host == selected { due = Date().addingTimeInterval(15) }
+        let wsl = latest[host]?.hardware?.system.hasPrefix("WSL") == true
+            || (!checking && UserDefaults.standard.object(forKey:"windowsView."+host) != nil)
         do {
-            let hardware = available ? snapshot?.hardware : nil
+            let hardware = fresh(host) ? latest[host]?.hardware : nil
             let tracked = runs.filter { $0.monitoring && $0.remoteHost == host && !$0.windows }.compactMap(\.remotePID)
             let info = try await Task.detached(priority: .utility) { try Remote.read(host,cached:hardware,tracked:tracked) }.value
-            guard selected == host else { return }
+            guard machines.contains(host) else { return }
             remoteRuns(host:host,info:info)
             Events.shared.resource(host,info)
             let received = Date()
             RemoteRecorder.shared.record(DeviceReading(info,received:received),host:host)
             if let win = info.windowsSnapshot {
                 RemoteRecorder.shared.record(DeviceReading(win,received:received),host:"windows:"+host)
-            } else if snapshot?.windows != nil {
+            } else if latest[host]?.windows != nil {
                 RemoteRecorder.shared.record(DeviceReading(gap:received),host:"windows:"+host)
             }
             latest[host] = info
-            if hasWSL && preferences[host] == nil && info.windows != nil { scope(windows) }
+            if host == selected && hasWSL && preferences[host] == nil && info.windows != nil { scope(windows) }
             failures[host] = nil
+            misses[host] = nil
         } catch {
-            guard selected == host else { return }
+            guard machines.contains(host) else { return }
             if failures[host] == nil {
                 let gap = DeviceReading(gap:Date())
                 RemoteRecorder.shared.record(gap,host:host)
-                if hasWSL { RemoteRecorder.shared.record(gap,host:"windows:"+host) }
+                if wsl { RemoteRecorder.shared.record(gap,host:"windows:"+host) }
             }
-            failures[host] = error.localizedDescription
+            failures[host] = error.localizedDescription.trimmingCharacters(in:.whitespacesAndNewlines)
+            misses[host,default:0] += 1
             remoteRuns(host:host,info:nil)
             Events.shared.connection(host,false)
         }
     }
+    // Where there is room, for the runs that wait for a machine. Nil while nothing waits.
+    @Published private(set) var board: Capacity?
+    // It is made from the readings every connected machine already has. A machine that was never
+    // connected here is not read because a plan names it.
+    func refreshBoard(_ estimates:[String:Forecast],now:Date = Date()) {
+        let waiting = Capacity.order(runs)
+        guard !waiting.isEmpty else {
+            if board != nil { board = nil }
+            return
+        }
+        if Self.demo {
+            if board == nil { board = Demo.board(runs,latest,now:now) }
+            return
+        }
+        let anywhere = waiting.contains { $0.plan?.host == nil }
+        let named = Set(waiting.compactMap { $0.plan?.host })
+        let hosts = machines.filter { anywhere || named.contains($0) }
+        var readings = [Capacity.Reading]()
+        for host in hosts.prefix(Self.most) {
+            readings.append(Capacity.Reading(host:host,snapshot:fresh(host,now:now) ? latest[host] : nil,
+                                             error:failures[host].map { String($0.prefix(160)) } ?? "no reading yet"))
+        }
+        var forecasts = [String:Forecast]()
+        for run in runs where run.state == "running" { forecasts[run.id] = estimates[run.historyKey] }
+        let fresh = Capacity.board(readings,runs:runs,forecasts:forecasts,now:now)
+        if board?.machines != fresh.machines || board?.queue != fresh.queue { board = fresh }
+    }
     func job(_ run: Experiment) -> RemoteSnapshot.Job? {
-        guard let host = run.remoteHost, host == selected, available else { return nil }
-        let jobs = run.remoteIdentity?.hasPrefix("windows:") == true ? snapshot?.windows?.jobs : snapshot?.jobs
+        guard let host = run.remoteHost, fresh(host) else { return nil }
+        let jobs = run.remoteIdentity?.hasPrefix("windows:") == true ? latest[host]?.windows?.jobs : latest[host]?.jobs
         return jobs?.first { $0.pid == run.remotePID && $0.identity == run.remoteIdentity && $0.trackable }
     }
     func status(_ run: Experiment) -> String {
@@ -148,7 +223,13 @@ import WidgetCore
         if checking && CommandLine.arguments.contains("--check-forecast") { return }
         // A capture meant to be shared lists made-up runs.
         if Self.demo {
-            if runs.isEmpty { runs = Demo.runs }
+            if runs.isEmpty {
+                runs = Demo.runs
+                var made = [String:Forecast]()
+                for run in runs { made[run.historyKey] = Demo.forecast(run) }
+                RunForecasts.shared.show(made)
+            }
+            refreshBoard([:])
             return
         }
         do {
@@ -225,13 +306,16 @@ struct Sidebar: View {
     @Environment(\.benchPalette) private var palette
     private var dark: Bool { scheme == .dark }
 
-    private var hosts: [String] {
-        var visible = Array(remote.machines.prefix(4))
-        if !remote.selected.isEmpty && !visible.contains(remote.selected) {
-            if visible.count == 4 { visible.removeLast() }
-            visible.append(remote.selected)
-        }
-        return visible
+    // Every connected machine is listed. Past six the list scrolls, so the rest of the sidebar stays put.
+    private var hosts: [String] { Array(remote.machines.prefix(Connections.most)) }
+    private func machine(_ host:String) -> some View {
+        let current = remote.selected == host
+        let known = remote.reading(host) != nil || remote.failures[host] != nil
+        return SidebarRow(title:host,symbol:"server.rack",active:current && model.page == 5,
+                          status:known ? remote.fresh(host) : nil) {
+            if !current { remote.select(host) }
+            navigate(5,0)
+        }.help(remote.failures[host] ?? host)
     }
 
     private func link(_ name:String,_ symbol:String,_ page:Int,_ sub:Int = 0) -> some View {
@@ -260,13 +344,10 @@ struct Sidebar: View {
             link("Storage","externaldrive",3,2)
             heading("MACHINES").padding(.top,18)
             SidebarRow(title:"This Mac",symbol:"laptopcomputer",active:[1,2,4].contains(model.page)) { navigate(4,0) }
-            ForEach(hosts,id:\.self) { host in
-                let current = remote.selected == host
-                SidebarRow(title:host,symbol:"server.rack",active:current && model.page == 5,
-                           status:current ? remote.available : nil) {
-                    if !current { remote.select(host) }
-                    navigate(5,0)
-                }.help(host)
+            if hosts.count > 6 {
+                ScrollView { VStack(alignment:.leading,spacing:3) { ForEach(hosts,id:\.self) { machine($0) } } }.frame(height:6*39-3)
+            } else {
+                ForEach(hosts,id:\.self) { machine($0) }
             }
             SidebarRow(title:"Add Remote",symbol:"plus") {
                 if !Connections.demo { remote.aliases = Remote.aliases() }
@@ -274,23 +355,50 @@ struct Sidebar: View {
             }
             .popover(isPresented: $remote.choosing) {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Connect via SSH").font(.headline)
-                    Text("Search ~/.ssh/config for a Linux host with Python 3 and a verified host key.")
-                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    ResourceSearch(prompt:"Find SSH alias",query:$remote.hostSearch)
-                    let names = remote.hostSearch.isEmpty ? remote.machines : remote.aliases.filter { $0.localizedCaseInsensitiveContains(remote.hostSearch) }
+                    Text("Connect a machine").font(.headline)
+                    Text("These are the hosts in ~/.ssh/config. Bench only reads from a host: it needs Linux with Python 3 and a host key you have already accepted.")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    ResourceSearch(prompt:"Filter hosts",query:$remote.hostSearch)
+                    // Every host is offered, the ones used before first. Nobody should have to
+                    // remember an alias to find it.
+                    let known = remote.machines
+                    let every = known + remote.aliases.filter { !known.contains($0) }
+                    let names = remote.hostSearch.isEmpty ? every : every.filter { $0.localizedCaseInsensitiveContains(remote.hostSearch) }
                     ScrollView {
-                        VStack(alignment: .leading) {
-                            if names.isEmpty { Text(remote.hostSearch.isEmpty ? "Search to add a machine" : "No matching host").foregroundStyle(.secondary) }
+                        VStack(alignment: .leading, spacing: 1) {
+                            if names.isEmpty {
+                                Text(every.isEmpty ? "No host in ~/.ssh/config yet. Add one there and it shows up here." : "No host matches.")
+                                    .font(.callout).foregroundStyle(.secondary).padding(.vertical,6)
+                            }
                             ForEach(names, id: \.self) { name in
-                                Button(name) { remote.select(name); remote.choosing = false; navigate(5, 0) }
+                                HStack(spacing:4) {
+                                    Button { remote.select(name); remote.choosing = false; navigate(5, 0) } label: {
+                                        HStack(spacing:8) {
+                                            Image(systemName:"server.rack").foregroundStyle(.secondary).frame(width:18)
+                                            Text(name).lineLimit(1).truncationMode(.middle)
+                                            Spacer(minLength:4)
+                                            if known.contains(name) { Text("connected").font(.caption).foregroundStyle(.secondary) }
+                                        }.padding(.horizontal,7).frame(height:28).contentShape(Rectangle())
+                                    }.buttonStyle(RowButton(reach:0))
+                                    // A connected machine is read in the background. Taking it off the list stops that.
+                                    if known.contains(name) {
+                                        Button {
+                                            model.downloads.disconnect(name)
+                                            if model.downloads.machine == name { model.downloads.machine = "" }
+                                            let shown = remote.selected == name
+                                            remote.forget(name)
+                                            if shown { remote.choosing = false; navigate(0, 0) }
+                                        } label: { Image(systemName:"xmark").font(.caption.weight(.semibold)).frame(width:22,height:28).contentShape(Rectangle()) }
+                                            .buttonStyle(RowButton(reach:0)).help("Disconnect " + name + ". Bench stops reading it.")
+                                            .accessibilityLabel("Disconnect " + name)
+                                    }
+                                }
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading)
-                    }.frame(height: 140)
-                    if !remote.selected.isEmpty {
-                        Button("Disconnect") { model.downloads.disconnect(remote.selected); model.downloads.machine = ""; remote.select(""); remote.choosing = false; navigate(0, 0) }
-                    }
-                }.padding(18).frame(width: 290).onDisappear { remote.hostSearch = "" }
+                    }.frame(height: min(168, max(30, CGFloat(names.count) * 29)))
+                    Text("Every connected machine is read about once a minute while this window is open or a run is on it.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }.padding(18).frame(width: 320).onDisappear { remote.hostSearch = "" }
             }
             Spacer()
             SidebarRow(title:"Settings",symbol:"gearshape") { model.settingsOpen = true }.keyboardShortcut(",",modifiers:.command)
@@ -334,84 +442,6 @@ private struct Block<Content: View>: View {
             content()
         }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
             .benchSurface()
-    }
-}
-
-private struct DeviceTile: View {
-    let title:String
-    let symbol:String
-    let detail:String
-    let state:String
-    let warning:Bool
-    let color:Color
-    var memoryTitle = "Memory"
-    let readings:[Double?]
-    let footer:String
-    // Which of the three readings the chart below is showing, and how to ask it for another.
-    var charted:Int?
-    var chart:((Int)->Void)?
-    let open:()->Void
-    @State private var hovered = false
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    @Environment(\.colorScheme) private var scheme
-
-    private func measurement(_ index:Int) -> some View {
-        let value = readings[index]
-        let display = value.map { String(format:"%.0f%%",$0) } ?? "—"
-        let ink = (value ?? 0) >= 95 ? Color.sand : color
-        return VStack(alignment:.leading,spacing:5) {
-            Text(["CPU",memoryTitle,"GPU"][index]).font(.callout.weight(.medium))
-                .foregroundStyle(charted == index ? Color.primary : Color.secondary)
-            // A reading that changes on the timer changes at once. Rolling its digits redrew the
-            // window for most of a second at every sample, which cost a tenth of a core.
-            Text(display).font(.system(size:25,weight:.semibold)).monospacedDigit()
-            GeometryReader { geo in
-                Capsule().fill(ink.opacity(0.13)).overlay(alignment:.leading) {
-                    Capsule().fill(ink).frame(width:geo.size.width*min(1,max(0,(value ?? 0)/100)))
-                }
-            }.frame(height:4)
-        }.frame(maxWidth:.infinity,alignment:.leading)
-    }
-    // The tile opens its machine. Where Overview has a chart, each reading is a button of its own
-    // that puts that reading in the chart.
-    var body: some View {
-        let names = ["CPU",memoryTitle,"GPU"]
-        VStack(alignment:.leading,spacing:0) {
-            Button(action:open) {
-                VStack(alignment:.leading,spacing:0) {
-                    HStack(spacing:8) {
-                        Image(systemName:symbol).foregroundStyle(color).font(.system(size:16,weight:.medium))
-                        Text(title).font(.system(size:16,weight:.semibold)).lineLimit(1).truncationMode(.middle)
-                        Spacer(minLength:4)
-                        Circle().fill(warning ? Color.sand : color).frame(width:6,height:6)
-                        Text(state).font(.callout.weight(.medium)).lineLimit(1)
-                        Image(systemName:"chevron.right").font(.caption.bold()).foregroundStyle(hovered ? .primary : .secondary)
-                            .offset(x:hovered && !reduced && !checkReducedMotion ? 2 : 0)
-                    }
-                    Text(detail).font(.callout).foregroundStyle(.secondary).padding(.top,4).lineLimit(1)
-                }.padding([.horizontal,.top],16).padding(.bottom,11).frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
-            }.buttonStyle(.plain)
-            SheetRule(margin:0)
-            if let chart {
-                HStack(spacing:18) {
-                    ForEach(0..<3,id:\.self) { index in
-                        Button { chart(index) } label: { measurement(index).padding(.vertical,8).contentShape(Rectangle()) }
-                            .buttonStyle(RowButton(reach:7)).help("Show " + names[index] + " in the chart")
-                            .accessibilityLabel(names[index]).accessibilityAddTraits(charted == index ? .isSelected : [])
-                    }
-                }.padding(.horizontal,16).padding(.top,5)
-            }
-            Button(action:open) {
-                VStack(alignment:.leading,spacing:0) {
-                    if chart == nil { HStack(spacing:18) { ForEach(0..<3,id:\.self) { measurement($0) } }.padding(.vertical,13) }
-                    Text(footer).font(.callout).monospacedDigit().foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.82)
-                }.padding([.horizontal,.bottom],16).padding(.top,chart == nil ? 0 : 5).frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
-            }.buttonStyle(.plain)
-        }
-        // By night the tile carries no tint of its own until the pointer is on it.
-        .background(LinearGradient(colors:[color.opacity(hovered ? 0.1 : 0),.clear],startPoint:.topLeading,endPoint:.bottomTrailing))
-        .benchSurface().onHover { hovered = $0 }
-        .animation(reduced || checkReducedMotion ? nil : .easeOut(duration:0.14),value:hovered)
     }
 }
 
@@ -486,7 +516,7 @@ private struct ActivitySummary:View {
                             let estimate = forecasts.estimates[run.historyKey]?.brief(now:now,alive:RunForecasts.alive(run,remote,now))
                             row("flask",run.name,run.remoteHost ?? (run.pid == nil ? "Reported" : "This Mac"),
                                 estimate ?? run.progress.map { "\($0)%" } ?? run.updated.formatted(.relative(presentation:.numeric)),remote.status(run)) {
-                                model.resourceTab = 0; model.page = 3; model.historyRun = run
+                                model.resourceTab = 0; model.page = 3; model.focusRun = run.historyKey
                             }
                         }
                         if filter == 1 && experiments.isEmpty {
@@ -523,59 +553,6 @@ struct WorkspaceOverview:View {
     @ObservedObject var model:MonitorModel
     @ObservedObject var remote:Connections
     @Environment(\.benchPalette) private var palette
-    // The tiles list CPU, memory and GPU. The chart lists memory first.
-    // A tile shows CPU, memory and GPU. These are their places among the chart's tabs.
-    private static let tabs = [2,3,0]
-    private var charted:Int? { model.appearance.overview.contains(.history) ? Self.tabs.firstIndex(of:model.historyMetric) : nil }
-    private var chart:((Int)->Void)? {
-        guard model.appearance.overview.contains(.history) else { return nil }
-        return { index in model.historyMetric = Self.tabs[index] }
-    }
-    private var localTile:some View {
-        let machine = ProcessInfo.processInfo
-        // A capture meant to be shared describes a stand-in machine.
-        let installed = Connections.demo ? Demo.memory : machine.physicalMemory, cores = Connections.demo ? Demo.cores : machine.processorCount
-        let ram = ByteCountFormatter.string(fromByteCount:Int64(installed),countStyle:.memory)
-        let values = [Metric.cpu,.memory,.gpu].map { metric in model.sample.values[metric].map { $0*100 } }
-        let memory = model.sample.values[.memory].map { String(format:"%.1f GiB",$0*Double(installed)/1073741824) } ?? "—"
-        return DeviceTile(title:"This Mac",symbol:"laptopcomputer",detail:"\(cores) cores  ·  \(ram) memory",
-                          state:model.issues.first?.label ?? "Details",warning:!model.issues.isEmpty,color:palette.local,
-                          readings:values,footer:"RAM  \(memory) used     ·     Swap  \(model.sample.display(.swap))",
-                          charted:charted,chart:chart) { model.page = 4 }
-    }
-    private var remoteTile:some View {
-        let snap = remote.live ? remote.displayed : nil
-        let gpu = snap?.gpus.first
-        let ram:Double? = snap.flatMap { $0.ram > 0 ? Double($0.ramUsed)/Double($0.ram)*100 : nil }
-        let values:[Double?] = [snap?.cpu,ram,gpu?.utilization.map(Double.init)]
-        let state = remote.selected.isEmpty ? "Add remote" : remote.live ? remote.scopeName : remote.windowsMissing ? "Unavailable" : remote.loading.contains(remote.selected) ? "Connecting" : "Offline"
-        let device = gpu?.name ?? snap?.host ?? (remote.selected.isEmpty ? "Choose a saved SSH host" : "Waiting for a fresh reading")
-        let detail = device + (snap?.hardware?.installed.map { String(format:"  ·  %.0f GiB host",Double($0)/1073741824) } ?? "")
-        var footer = "No live reading"
-        if let used = gpu?.used, let total = gpu?.total, total > 0 {
-            footer = String(format:"VRAM  %.1f / %.0f GiB",Double(used)/1024,Double(total)/1024)
-            if let t = gpu?.temperature { footer += "     ·     \(t) °C" }
-        } else if let snap { footer = "RAM  " + bytesText(snap.ramUsed) + " / " + bytesText(snap.ram) }
-        return DeviceTile(title:remote.selected.isEmpty ? "Remote" : remote.selected,symbol:"server.rack",
-                          detail:detail,state:state,warning:!remote.live,color:palette.remote,
-                          memoryTitle:snap?.ramLabel ?? "Memory",readings:values,footer:footer,charted:charted,chart:chart) {
-            if remote.selected.isEmpty { remote.choosing = true } else { model.page = 5 }
-        }
-    }
-    // With no remote machine there is nothing to read out. Its place is a short invitation, and not
-    // a tile of dashes as wide as the one that has readings.
-    private var connect:some View {
-        Button { remote.choosing = true } label: {
-            VStack(alignment:.leading,spacing:7) {
-                Image(systemName:"server.rack").font(.title3).foregroundStyle(.secondary)
-                Text("No remote machine").font(.system(size:15,weight:.semibold))
-                Text("Connect an SSH host to follow its GPU and the runs on it.").font(.callout).foregroundStyle(.secondary)
-                    .multilineTextAlignment(.leading).fixedSize(horizontal:false,vertical:true)
-                Spacer(minLength:4)
-                Label("Add remote",systemImage:"plus").font(.system(size:12,weight:.semibold))
-            }.padding(9).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading).contentShape(Rectangle())
-        }.buttonStyle(RowButton(reach:0)).padding(7).benchSurface().help("Connect a machine over SSH")
-    }
     // The owner chooses the blocks and their order. The page scrolls when they do not all fit.
     var body:some View {
         let panels = model.appearance.overview
@@ -586,11 +563,7 @@ struct WorkspaceOverview:View {
                     case .runs:
                         RunsPanel(model:model,remote:remote).enter(model.presentation)
                     case .machines:
-                        HStack(spacing:14) {
-                            localTile.enter(model.presentation)
-                            if remote.selected.isEmpty { connect.frame(width:232).enter(model.presentation,after:0.045) }
-                            else { remoteTile.enter(model.presentation,after:0.045) }
-                        }.fixedSize(horizontal:false,vertical:true)
+                        MachineList(model:model,remote:remote).enter(model.presentation)
                     case .history:
                         DeviceHistory(points:model.points,remote:remote,metric:$model.historyMetric)
                             .padding(.horizontal,17).padding(.vertical,12).benchSurface()

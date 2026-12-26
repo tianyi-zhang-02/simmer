@@ -13,17 +13,21 @@ struct RunsPanel: View {
     @Environment(\.accessibilityReduceMotion) private var systemReduced
     @State private var opened: String?
 
+    // To the run in Experiments, with its line open there. Nothing is laid over the page.
     private func open(_ run: Experiment?) {
         model.resourceTab = 0
         model.page = 3
-        model.historyRun = run
+        model.focusRun = run?.historyKey
     }
 
     var body: some View {
         let now = Date()
         let rows = forecasts.rows(remote, now: now)
-        let headline = RunForecasts.headline(rows, now: now)
-        VStack(alignment: .leading, spacing: 7) {
+        var headline = RunForecasts.headline(rows, now: now)
+        // The runs that wait for a machine are counted in the sentence, after the ones that are going.
+        let waiting = remote.board?.queue.count ?? 0
+        if waiting > 0 { headline.text += " · \(waiting) waiting" + (rows.isEmpty ? " for a machine" : "") }
+        return VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 10) {
                 // The pet heads its own runs, in the mood it is in on the desktop.
                 Color.clear.frame(width: 23, height: 20).overlay(alignment: .bottom) {
@@ -52,10 +56,36 @@ struct RunsPanel: View {
                        toggle: {
                            withAnimation(systemReduced || checkReducedMotion ? nil : .benchNavigation) { opened = opened == row.id ? nil : row.id }
                        },
-                       open: { open(row.run) })
+                       open: { open(row.run) },
+                       curves: { model.curvesRun = row.run },
+                       history: row.run.cloud?.id == row.run.id ? nil : { model.historyRun = row.run })
             }
             if rows.count > 3 {
                 Text("\(rows.count - 3) more in Experiments").font(.callout).foregroundStyle(.secondary).padding(.leading, 33)
+            }
+            // The runs that wait for a machine, first in line first, each with where it stands.
+            if let queue = remote.board?.queue, !queue.isEmpty {
+                SheetRule().padding(.top, 5).padding(.bottom, 2)
+                Text("WAITING FOR A MACHINE").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    .padding(.leading, 35).frame(height: 22)
+                    .help("Runs an agent registered ahead of time. Bench shows where there is room. Whoever registered a run starts it.")
+                ForEach(queue.prefix(4), id: \.run) { entry in
+                    Button { open(remote.runs.first { $0.id == entry.run }) } label: {
+                        HStack(spacing: 12) {
+                            Text("\(entry.position)").font(.callout.weight(.medium)).monospacedDigit().foregroundStyle(.secondary).frame(width: 23)
+                            Text(entry.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                                .frame(width: 210, alignment: .leading).padding(.leading, -2)
+                            Text(entry.plan.line).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                            Spacer(minLength: 6)
+                            if entry.fits != nil { Circle().fill(Color.sage).frame(width: 7, height: 7) }
+                            Text(entry.brief).lineLimit(1).truncationMode(.middle)
+                                .foregroundStyle(entry.fits != nil ? Color.primary : Color.secondary).layoutPriority(1)
+                        }.padding(.trailing, 33).frame(height: 30).contentShape(Rectangle())
+                    }.buttonStyle(RowButton(reach: 5)).help(entry.line)
+                }
+                if queue.count > 4 {
+                    Text("\(queue.count - 4) more in Experiments").font(.callout).foregroundStyle(.secondary).padding(.leading, 33)
+                }
             }
         }.padding(.horizontal, 17).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading).benchSurface()
     }
@@ -72,6 +102,8 @@ private struct RunRow: View {
     let shown: Bool
     let toggle: () -> Void
     let open: () -> Void
+    let curves: () -> Void
+    let history: (() -> Void)?
     @State private var hovered = false
     @Environment(\.benchPalette) private var palette
 
@@ -107,8 +139,15 @@ private struct RunRow: View {
                     .opacity(hovered || shown ? 1 : 0)
             }
             if shown {
-                RunDetails(run: row.run, forecast: row.forecast, alive: row.alive, now: now, alerts: alerts, color: tone.color(palette))
-                    .padding(.leading, 35).padding(.trailing, 33).padding(.top, 8).padding(.bottom, 12)
+                VStack(alignment: .leading, spacing: 11) {
+                    RunDetails(run: row.run, forecast: row.forecast, alive: row.alive, now: now, alerts: alerts, color: tone.color(palette))
+                    // What one most often wants of a run is here, a click away from the line.
+                    HStack(spacing: 8) {
+                        Button("Training curves", action: curves)
+                        if let history { Button(action: history) { Label("Resource history", systemImage: "chart.xyaxis.line") } }
+                        Button(action: open) { Label("Show in Experiments", systemImage: "arrow.up.forward") }
+                    }.buttonStyle(BenchButton())
+                }.padding(.leading, 35).padding(.trailing, 33).padding(.top, 8).padding(.bottom, 12)
                     .transition(.opacity)
             }
         }.onHover { hovered = $0 }
@@ -128,6 +167,17 @@ struct RunDetails: View {
     var ended = false     // it is over: when it ended and how long it took, and no estimate
 
     private var facts: [(String, String)] {
+        // A run that waits for a machine has a plan and nothing else yet.
+        if run.state == "queued" {
+            let plan = run.plan ?? RunPlan(registered: run.updated)
+            let cards = plan.gpus > 1 ? "\(plan.gpus) GPUs" : "One GPU"
+            var list = [("Asks for", plan.vramMiB.map { cards + ", " + Capacity.size($0) + (plan.gpus > 1 ? " on each" : "") } ?? cards + " to itself"),
+                        ("Machine", plan.host ?? "Any with room")]
+            if let seconds = plan.seconds { list.append(("Planned length", "about " + Forecast.span(seconds))) }
+            list.append(("Registered", (plan.owner.map { "by " + $0 + " · " } ?? "") + Forecast.span(now.timeIntervalSince(plan.registered)) + " ago"))
+            if plan.priority != 0 { list.append(("Priority", String(plan.priority))) }
+            return list
+        }
         var list = [("Machine", run.remoteHost ?? (run.pid == nil ? "Reported by the run" : "This Mac"))]
         if let began = run.startedAt {
             list.append(("Started", RunForecasts.clock(began, now) + " · " + Forecast.span(now.timeIntervalSince(began)) + " ago"))

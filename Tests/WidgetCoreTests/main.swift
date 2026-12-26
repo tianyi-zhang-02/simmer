@@ -567,3 +567,105 @@ do {
     precondition(!easy.light && !FlameChooser().light)
     print("Flame color choice, hysteresis and dwell passed")
 }
+
+// Runs that wait for a machine: the plan an agent registers ahead of time, and the board that
+// says where there is room.
+do {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at:root) }
+    let registry = Registry(root:root)
+    let first = try registry.plan("sweep-1",name:"Sweep 1",host:.some("box"),vramMiB:16000,seconds:3*3600,owner:"agent-a")
+    precondition(first.state == "queued" && first.startedAt == nil && first.plan?.host == "box" && first.plan?.gpus == 1)
+    precondition(first.plan?.line == "15.6 GB on box · about 3h 0m" || first.plan?.line == "15.6 GB on box · about 3h")
+    // Given again, only what is named changes, and its place in line is kept.
+    let changed = try registry.plan("sweep-1",vramMiB:12288,priority:5)
+    precondition(changed.plan?.vramMiB == 12288 && changed.plan?.host == "box" && changed.plan?.priority == 5)
+    precondition(changed.plan?.registered == first.plan?.registered && changed.name == "Sweep 1" && changed.plan?.owner == "agent-a")
+    let anywhere = try registry.plan("sweep-1",host:.some(nil))
+    precondition(anywhere.plan?.host == nil)
+    for bad in [{ try registry.plan("sweep-2",gpus:0) }, { try registry.plan("sweep-2",vramMiB:0) },
+                { try registry.plan("sweep-2",host:.some("not a host")) }, { try registry.plan("sweep 2") },
+                { try registry.plan("sweep-2",seconds:5) }, { try registry.plan("sweep-2",priority:101) }] {
+        do { _ = try bad(); preconditionFailure("an invalid plan was taken") } catch {}
+    }
+    let kept = try registry.experiments()
+    precondition(kept.count == 1)
+    // Starting keeps the plan, and a started run is no longer planned.
+    let started = try registry.report("sweep-1",state:"running")
+    precondition(started.plan?.vramMiB == 12288 && started.startedAt != nil)
+    do { _ = try registry.plan("sweep-1",vramMiB:1000); preconditionFailure("a started run was planned again") } catch {}
+    // A waiting run that is withdrawn is a cancelled one.
+    try registry.plan("sweep-3")
+    let withdrawn = try registry.report("sweep-3",state:"cancelled")
+    precondition(withdrawn.state == "cancelled" && withdrawn.finishedAt != nil)
+
+    let now = Date(timeIntervalSince1970:1_800_000_000)
+    func snapshot(_ gpus:String,_ jobs:String = "[]") throws -> RemoteSnapshot {
+        try JSONDecoder().decode(RemoteSnapshot.self,from:Data(#"{"host":"h","cpu":10,"ram":64000000000,"ramUsed":8000000000,"disk":900000000000,"diskFree":400000000000,"gpus":\#(gpus),"jobs":\#(jobs),"timestamp":1800000000}"#.utf8))
+    }
+    // One 24 GB card, most of it held by a tracked run that is expected to end in two hours.
+    let box = try snapshot(#"[{"name":"RTX 4090","utilization":96,"used":20000,"total":24564,"temperature":70}]"#,
+                           #"[{"identity":"boot-1","pid":100,"name":"python","memory":1,"gpuMiB":19000,"elapsed":3600},{"identity":"boot-2","pid":7,"name":"Xorg","memory":1,"gpuMiB":90,"elapsed":9}]"#)
+    // Two idle 12 GB cards.
+    let spare = try snapshot(#"[{"name":"A","utilization":0,"used":4,"total":12288,"temperature":30},{"name":"B","utilization":1,"used":6,"total":12288,"temperature":30}]"#)
+    var holder = Experiment(id:"holder",name:"ViT fine-tune",state:"running",updated:now)
+    holder.remoteHost = "box"; holder.remotePID = 100; holder.remoteIdentity = "boot-1"
+    let ends = Forecast(fraction:0.5,observed:now,finish:now.addingTimeInterval(7200),margin:600,basis:"steps")
+    func waiting(_ id:String,_ host:String?,_ vram:Int?,gpus:Int = 1,priority:Int = 0,at:Double = 0) -> Experiment {
+        var run = Experiment(id:id,name:id,state:"queued",updated:now)
+        var plan = RunPlan(registered:now.addingTimeInterval(at))
+        plan.host = host; plan.vramMiB = vram; plan.gpus = gpus; plan.priority = priority
+        run.plan = plan
+        return run
+    }
+    let both = [Capacity.Reading(host:"box",snapshot:box),Capacity.Reading(host:"spare",snapshot:spare)]
+    var board = Capacity.board(both,runs:[holder,waiting("big","box",16000),waiting("small",nil,4000,at:1),waiting("whole","box",nil,at:2),
+                                          waiting("huge",nil,30000,at:3),waiting("pair",nil,10000,gpus:2,at:4),waiting("many",nil,1000,gpus:3,at:5)],
+                               forecasts:["holder":ends],now:now)
+    precondition(board.machines.count == 2 && board.machines[0].gpus[0].freeMiB == 4564 && !board.machines[0].gpus[0].idle)
+    // The desktop's few megabytes are not an occupant. The tracked run is, with its expected end.
+    precondition(board.machines[0].occupants.count == 1 && board.machines[0].occupants[0].run == "holder")
+    precondition(board.machines[0].occupants[0].finish == ends.finish && board.machines[1].gpus.allSatisfy(\.idle))
+    func entry(_ id:String) -> Capacity.Entry { board.queue.first { $0.run == id }! }
+    precondition(board.queue.map(\.run) == ["big","small","whole","huge","pair","many"] && entry("big").position == 1)
+    // Too big for what is free now: it waits for the run that holds the card, and says when.
+    precondition(entry("big").fits == nil && entry("big").waitsFor == "holder" && entry("big").expected == ends.finish)
+    precondition(entry("big").line == "Waits for ViT fine-tune on box, expected to end in about 2h 0m (±10 min)."
+                 || entry("big").line.hasPrefix("Waits for ViT fine-tune on box, expected to end in about 2h"))
+    // A run further back that fits goes where it wastes least: the tight room on the busy card.
+    precondition(entry("small").fits == Capacity.Slot(host:"box",gpus:[0]) && entry("small").line.hasPrefix("Fits now on box, GPU 0 (4.5 GB free)"))
+    // A run that wants a card to itself is behind the small one that was shown the room first.
+    precondition(entry("whole").fits == nil && entry("whole").waitsFor == "small" && entry("whole").expected == nil)
+    precondition(entry("whole").line == "Waits behind small on box, which is ahead in line and has not started.")
+    // More than any card has: waiting will not help, and it says so.
+    precondition(entry("huge").fits == nil && entry("huge").waitsFor == nil && entry("huge").line.contains("largest GPU"))
+    precondition(entry("pair").fits == Capacity.Slot(host:"spare",gpus:[0,1]))
+    precondition(entry("many").fits == nil && entry("many").line.contains("3 GPUs"))
+    // Alone in line, the run that wants a card to itself waits for the card to empty.
+    board = Capacity.board(both,runs:[holder,waiting("whole","box",nil)],forecasts:["holder":ends],now:now)
+    precondition(entry("whole").fits == nil && entry("whole").waitsFor == "holder" && entry("whole").expected == ends.finish)
+    // Two runs cannot be shown the same room: the first in line takes it.
+    board = Capacity.board(both,runs:[waiting("late","spare",10000,gpus:2,at:9),waiting("urgent","spare",10000,priority:9,at:10)],now:now)
+    precondition(board.queue.map(\.run) == ["urgent","late"] && entry("urgent").fits?.gpus == [1] && entry("late").fits == nil)
+    precondition(entry("late").waitsFor == "urgent" && entry("late").line.hasPrefix("Waits behind urgent on spare"))
+    // A machine that could not be read is said to be so, and nothing is assumed about it.
+    board = Capacity.board([Capacity.Reading(host:"down",snapshot:nil,error:"timed out")],runs:[waiting("there","down",1000),waiting("else","other",1000,at:1)],now:now)
+    precondition(board.machines[0].error == "timed out" && entry("there").line == "down could not be read: timed out.")
+    precondition(entry("else").line == "other was not read.")
+    // A run that has just started from its plan holds its room before its process shows up.
+    var fresh = waiting("fresh","spare",10000)
+    fresh.state = "running"; fresh.startedAt = now.addingTimeInterval(-60)
+    board = Capacity.board(both,runs:[fresh,waiting("pair",nil,10000,gpus:2,at:1)],now:now)
+    precondition(entry("pair").fits == nil)
+    fresh.startedAt = now.addingTimeInterval(-3600)
+    board = Capacity.board(both,runs:[fresh,waiting("pair",nil,10000,gpus:2,at:1)],now:now)
+    precondition(entry("pair").fits == Capacity.Slot(host:"spare",gpus:[0,1]))
+    // An old queued record without a plan asks for a card to itself, on any machine.
+    board = Capacity.board(both,runs:[Experiment(id:"bare",name:"bare",state:"queued",updated:now)],now:now)
+    precondition(entry("bare").fits?.host == "spare" && entry("bare").plan.vramMiB == nil)
+    let json = String(decoding:try JSONEncoder().encode(board),as:UTF8.self)
+    precondition(json.contains("\"queue\"") && json.contains("\"freeMiB\""))
+    // A machine that does not answer is asked less and less often, and never given up on.
+    precondition([0,1,2,3,4,9,-1].map { Remote.pause(afterFailures:$0) } == [60,120,240,480,600,600,60])
+    print("Run plans, queue order and the capacity board passed")
+}

@@ -26,6 +26,10 @@ final class MonitorModel: ObservableObject {
     // What the action beside a page's title asks of that page, which holds the sheet for it.
     enum PageAction { case trackRun, importLogs, cloud, addFolder }
     @Published var pageAction: PageAction?
+    // A run to show in Experiments with its line open. Going to a run opens nothing over the page.
+    @Published var focusRun: String?
+    // A run whose training curves are asked for, from whichever page.
+    @Published var curvesRun: Experiment?
     // The pet opened into the full card.
     @Published var petOpen = false
     var saveAppearance: (Config, Config) throws -> Void = { _,_ in throw ResourceError("Settings are unavailable in preview mode.") }
@@ -375,6 +379,9 @@ struct Dashboard: View {
         .environment(\.benchPalette,palette)
         .sheet(item:$model.historyRun) { run in
             ExperimentCharts(run:run,remote:remote,model:model).environment(\.benchPalette,palette)
+        }
+        .sheet(item:$model.curvesRun) { run in
+            CompareRuns(runs:[run],training:true,remote:remote).environment(\.benchPalette,palette)
         }
         .sheet(isPresented:$model.settingsOpen) { AppearanceSheet(model:model) }
         .task(id: watching) {
