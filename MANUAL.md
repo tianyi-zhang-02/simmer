@@ -292,7 +292,7 @@ The cached list reads Ollama manifests and Hugging Face directory names.
 No weights are loaded.
 
 Storage scans common model caches and tracked output folders on demand.
-Add Folder to include a project. Keep excludes a path from review.
+Add Folder to include a project. Keep leaves a folder out of Old and large.
 Shared blobs and unfinished run directories are excluded automatically.
 Run records and settings live under ~/Library/Application Support/WidgetFramework/Resources.
 See [agent usage](AGENT-USAGE.md) for the bundled JSON CLI and examples.
@@ -331,7 +331,13 @@ line: its name, how far it has got or how it ended, and when its record
 last changed. Click a line for its basis, last reading and pace variation,
 the same bar and facts as on Overview, with the run's note, where it comes
 from, and its actions: training curves, resource history, the W&B link,
-reveal, pause. A step or epoch budget and two
+reveal, pause. A run's state is said in plain words, and the pointer over
+it gets a sentence on what it means: Self-reported (the run reports its own
+progress and Bench cannot see its process), Unconfirmed (the process
+cannot be seen right now, which does not mean it ended), Gone quiet (no
+report for over an hour), Exited (the process is gone and no result was
+reported). `monitorctl` names the same states reported, unverified, stale
+and ended. A step or epoch budget and two
 timed progress readings give an ETA. Bench can also use the percentage
 reported by a launcher. Early stopping, evaluation and stalled logs may
 change the result. A full progress bar alone never confirms success.
@@ -595,7 +601,7 @@ the remote page without changing the saved host.
 ## Model library and transfers
 
 Models → Library groups Ollama manifests and Hugging Face snapshots by
-name-derived family. Status is a local metadata check. Cached means weight
+name-derived family. The state is a local check of the files. Downloaded means weight
 files are present. It does not verify file contents or run a model.
 The library counts allocated bytes of resolved cache paths. Paths referenced
 by more than one entry are counted once under Shared. Unreferenced files,
@@ -644,9 +650,12 @@ file size and any supplied LFS checksum before publishing. A server that
 ignores the range causes a safe stop. Cancellation may leave partial files.
 
 Storage reports the selected local drive's capacity separately from the
-indexed folders across all drives. Use Add Folder for project or external
+folders Bench watches across all drives. Use Add Folder for project or external
 disk folders and Reveal to inspect them. Keep protects an item from the
-review filter. Both appear beside a folder's size under the pointer and are
+list called Old and large, which holds folders of 1 GB or more that have not
+changed for 30 days. A folder marked In use belongs to a run that is still
+going or is shared by several models, and is never on that list. Keep and
+Reveal appear beside a folder's size under the pointer and are
 in its context menu. A kept folder is marked Kept. Bench does not
 automatically remove files.
 

@@ -508,7 +508,7 @@ private struct ActivitySummary:View {
                     if filter == 0 || filter == 3 {
                         ForEach(model.sample.apps.prefix(5)) { app in
                             row(app.id,URL(fileURLWithPath:app.id).deletingPathExtension().lastPathComponent,
-                                "This Mac",diskSize(Int64(app.bytes)),"",
+                                "This Mac",diskSize(Int64(app.bytes)) + " memory","",
                                 share:Double(app.bytes)/max(1,Double(model.sample.apps.first?.bytes ?? 0))) { openApp(app.id) }
                         }
                     }
@@ -748,7 +748,7 @@ struct EventButton: View {
             Image(systemName:"clock.arrow.circlepath").overlay(alignment:.topTrailing) {
                 if events.unread { Circle().fill(palette.accent).frame(width:7,height:7) }
             }
-        }.help("Events").popover(isPresented:$open) {
+        }.help("Events: what happened to transfers, connections and alerts, and when").popover(isPresented:$open) {
             VStack(alignment:.leading,spacing:12) {
                 Text("Events").font(.headline)
                 if !remote.selected.isEmpty {

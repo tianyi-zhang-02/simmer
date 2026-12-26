@@ -320,7 +320,8 @@ struct Dashboard: View {
                     EventButton(remote:remote)
                     Button(action: model.toggle) {
                         Image(systemName: model.notifications ? "bell.fill" : "bell")
-                    }.help(model.notifications ? "Disable alerts" : "Enable alerts")
+                    }.help(model.notifications ? "Alerts are on: you are told when a run nears its end and when it ends. Click to turn them off."
+                           : "Alerts are off. Click to be told when a run nears its end and when it ends.")
                 }.buttonStyle(BenchButton(icon:true)).font(.title3)
                     .padding(.horizontal, 20).frame(height: 58).background(Hearth(scheme).head)
                 Rectangle().fill(Hearth(scheme).line).frame(height: 1)
@@ -353,13 +354,13 @@ struct Dashboard: View {
                 if model.page != 3 && model.page != 0 {
                     Divider()
                     HStack {
-                        Text(model.historyError ? "History unavailable" : model.hours == 0 ? "Live only" : "Local history · \(model.hours) h · 1 min samples")
+                        Text(model.historyError ? "History unavailable" : model.hours == 0 ? "No history is kept" : "History kept for \(model.hours) h · one reading a minute")
                             .foregroundStyle(.secondary)
                         Spacer()
                         if model.page == 0 && remote.live, let snap = remote.displayed {
                             Label("SSH · " + Date(timeIntervalSince1970:snap.timestamp).formatted(date:.omitted,time:.standard),systemImage:"clock")
                                 .foregroundStyle(.secondary).help("Last remote reading")
-                        } else if model.page == 5 { Text(remote.windows ? "Windows · RAM working set · CPU across all cores" : "Read-only SSH · up to 100 tasks").foregroundStyle(.secondary) }
+                        } else if model.page == 5 { Text(remote.windows ? "Windows · memory is the working set · CPU is across all cores" : "Read over SSH, nothing on the host is changed · up to 100 processes").foregroundStyle(.secondary) }
                         else {
                             Button("Open Activity Monitor") {
                                 NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Utilities/Activity Monitor.app"))

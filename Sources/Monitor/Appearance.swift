@@ -152,7 +152,7 @@ struct AppearanceSheet: View {
 
     private let panelNames:[OverviewBlock:(String,String)] = [.runs:("Running experiments","flask"),.machines:("Machines","server.rack"),
                                                      .history:("History chart","chart.xyaxis.line"),.activity:("Activity","list.bullet")]
-    private let fieldNames:[RunField:String] = [.progress:"Progress",.left:"Time left",.finish:"Expected finish",.margin:"Margin",.updated:"Last log"]
+    private let fieldNames:[RunField:String] = [.progress:"Progress",.left:"Time left",.finish:"Expected finish",.margin:"± Margin",.updated:"Age of last log"]
     // Fields keep the order they already have. A newly ticked one goes last.
     private var lineFields:[RunField] {
         original.runLine.filter(fields.contains) + RunField.allCases.filter { fields.contains($0) && !original.runLine.contains($0) }
@@ -178,7 +178,7 @@ struct AppearanceSheet: View {
         Text("Blocks appear in this order. The page scrolls when they do not all fit.")
             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
         Divider()
-        Text("Run line").font(.headline)
+        Text("What a run's line shows").font(.headline)
         LazyVGrid(columns:Array(repeating:GridItem(.flexible(),alignment:.leading),count:3),alignment:.leading,spacing:8) {
             ForEach(RunField.allCases,id:\.self) { field in
                 Toggle(fieldNames[field]!,isOn:Binding(get:{ fields.contains(field) },set:{ on in
@@ -204,7 +204,7 @@ struct AppearanceSheet: View {
         Text(style == .pet ? "A small flame that grows as the run gets on. Click it for the details, double-click for the card."
              : "The card of gauges, always open.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
         HStack {
-            Text("Runs on the card").font(.headline)
+            Text("Runs shown on the card").font(.headline)
             Spacer()
             let counts = ["No runs","1 run","2 runs","3 runs"]
             BenchMenu(title:"Runs on the desktop card",value:counts[cardRuns],symbol:"flask",width:166,items:counts) { cardRuns = $0 }

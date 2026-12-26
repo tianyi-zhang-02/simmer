@@ -355,7 +355,7 @@ struct ResourcesView: View {
                         refresh()
                     } catch { self.error = error.localizedDescription }
                 }
-        } message: { run in Text("\(run.name) · PID \(run.pid ?? 0). Only this process will be affected. Pausing may hold memory and locks.") }
+        } message: { run in Text(run.name + " · PID " + String(run.pid ?? 0) + ". Only this process will be affected. Pausing may hold memory and locks.") }
     }
 
     // One run on one line: what it is, how far it has got or how it ended, and when it last
@@ -399,7 +399,7 @@ struct ResourcesView: View {
                 } label: {
                     HStack(spacing:10) {
                         Circle().fill(dot).frame(width:8,height:8)
-                        Text(run.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle).frame(width:200,alignment:.leading)
+                        Text(run.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle).frame(width:188,alignment:.leading)
                         // The bar keeps its place on every line, so what follows it lines up.
                         ZStack { if let fraction { StateBar(value:fraction,tone:tone) } }.frame(width:100)
                         Text(said.joined(separator:" · ")).monospacedDigit().lineLimit(1).truncationMode(.tail)
@@ -431,16 +431,17 @@ struct ResourcesView: View {
             HStack(spacing:10) {
                 if let row = run.cloud {
                     Label(row.path,systemImage:"cloud").lineLimit(1).truncationMode(.middle).textSelection(.enabled)
-                } else { Text(run.id).textSelection(.enabled) }
+                } else { Text("ID " + run.id).textSelection(.enabled) }
                 if let host = run.remoteHost, let pid = run.remotePID {
-                    Text("\(host) · PID \(pid)")
+                    // A process number is a name, not a quantity: no thousands separator.
+                    Text(host + " · PID " + String(pid))
                     if let job = remote.job(run) {
                         if job.windows {
                             Text("Windows")
                         } else if let gpu = job.gpuMiB { Text("\(gpu) MiB VRAM") }
                     }
                 }
-                if let pid = run.pid { Text("PID \(pid)") }
+                if let pid = run.pid { Text("PID " + String(pid)) }
                 if let cpu = task?.cpu { Text(String(format: "%.1f%% CPU", cpu)) }
                 if let bytes = task?.bytes { Text(sizeText(Int64(bytes))) }
             }.font(.caption).foregroundStyle(.secondary)
@@ -494,7 +495,7 @@ struct ResourcesView: View {
                         Color.clear.frame(width:22,height:1)
                         HStack(spacing:10) {
                             Color.clear.frame(width:8,height:1)
-                            Text("RUN").frame(width:200,alignment:.leading)
+                            Text("RUN").frame(width:188,alignment:.leading)
                             Text("PROGRESS").frame(width:100,alignment:.leading)
                             Text("TIME LEFT OR OUTCOME")
                             Spacer(minLength:6)
@@ -513,7 +514,7 @@ struct ResourcesView: View {
                     }
                 }.benchSurface()
             }
-            Text("Reported runs rely on agent updates. An unavailable PID does not prove success.").font(.caption).foregroundStyle(.secondary)
+            Text("A run that reports its own progress is only as current as its last report. A process that is gone has ended, which does not mean it succeeded.").font(.caption).foregroundStyle(.secondary)
         }
     }
 
@@ -567,12 +568,14 @@ struct ResourcesView: View {
                     Button("Open Drive") { NSWorkspace.shared.open(disk.url) }
                 }
             }
-            StorageStrip(title:"Indexed folders · all drives",parts:storageParts)
+            StorageStrip(title:"In the folders Bench watches · all drives",parts:storageParts)
+                .help("Model caches, the output folders of tracked runs and the folders you added. Bench only reads them.")
             HStack {
                 ResourceSearch(prompt:"Filter folders or files",query:$filter)
                 let sorts = ["Largest","Oldest change","Weights"]
                 BenchMenu(title:"Order",value:sorts[storageOrder],symbol:"arrow.up.arrow.down",width:150,items:sorts) { storageOrder = $0 }
-                Toggle("Review (\(candidates.count))", isOn: $review).toggleStyle(.button).buttonStyle(BenchButton(primary:review))
+                Toggle("Old and large (\(candidates.count))", isOn: $review).toggleStyle(.button).buttonStyle(BenchButton(primary:review))
+                    .help("Only folders of 1 GB or more that have not changed for 30 days. Bench never deletes anything.")
                 let folders: [(String,() -> Void)] = inventory.roots.flatMap { path -> [(String,() -> Void)] in
                     var list: [(String,() -> Void)] = [("Open " + path,{ NSWorkspace.shared.open(URL(fileURLWithPath: path)) })]
                     if settings.folders.contains(path) {
@@ -580,7 +583,7 @@ struct ResourcesView: View {
                     }
                     return list
                 }
-                BenchMenu(title:"Indexed folders",value:"Folders (\(inventory.roots.count))",symbol:"folder",width:150,
+                BenchMenu(title:"Watched folders",value:"Watched folders (\(inventory.roots.count))",symbol:"folder",width:226,
                           items:folders.map(\.0)) { folders[$0].1() }
             }
             if inventory.incomplete { Text("Partial scan · review disabled. Check permissions or select a smaller folder.").foregroundStyle(.orange) }
@@ -594,7 +597,10 @@ struct ResourcesView: View {
                             Text("\(item.files) files")
                             if let date = item.latest { Text(date, style: .date) }
                             if let reason = item.reason { Text(reason).foregroundStyle(.orange) }
-                            if item.protected { Label("Protected", systemImage: "lock") }
+                            if item.protected {
+                                Label("In use", systemImage: "lock")
+                                    .help("Used by a run that is still going, or shared by several models. It is never listed under Old and large.")
+                            }
                             if settings.keep.contains(item.path) { Label("Kept", systemImage: "pin.fill") }
                         }.font(.caption)
                         if !item.runs.isEmpty { Text("Runs · " + item.runs.joined(separator: ", ")).font(.caption).lineLimit(1) }
@@ -609,7 +615,8 @@ struct ResourcesView: View {
                     // the sizes stay in one column at the edge. The context menu has both actions too.
                     let kept = settings.keep.contains(item.path), over = hoveredItem == item.path
                     HStack(spacing:8) {
-                        Button(kept ? "Unpin" : "Keep") { keep(item.path) }.disabled(scanning)
+                        Button(kept ? "Stop keeping" : "Keep") { keep(item.path) }.disabled(scanning)
+                            .help(kept ? "Let this folder be listed under Old and large again" : "Leave this folder out of Old and large")
                         reveal(item.path)
                     }.opacity(over ? 1 : 0).allowsHitTesting(over).accessibilityHidden(!over)
                     Text(sizeText(item.bytes)).monospacedDigit().frame(minWidth:86,alignment:.trailing)
@@ -619,7 +626,7 @@ struct ResourcesView: View {
                         if inside { hoveredItem = item.path } else if hoveredItem == item.path { hoveredItem = nil }
                     }
                     .contextMenu {
-                        Button(settings.keep.contains(item.path) ? "Unpin" : "Keep") { keep(item.path) }.disabled(scanning)
+                        Button(settings.keep.contains(item.path) ? "Stop keeping" : "Keep out of Old and large") { keep(item.path) }.disabled(scanning)
                         Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: item.path)]) }
                     }
             }.listStyle(.plain).scrollContentBackground(.hidden).padding(.horizontal,8).benchSurface()
@@ -627,7 +634,7 @@ struct ResourcesView: View {
             HStack {
                 if scanning { ProgressView().controlSize(.small) }
                 if let scanned { Text("Scanned \(scanned, style: .time)") }
-                Text("· \(sizeText(inventory.items.reduce(0) { $0 + $1.bytes })) indexed · Age alone does not establish disuse.")
+                Text("· \(sizeText(inventory.items.reduce(0) { $0 + $1.bytes })) in watched folders · A folder that has not changed may still be in use.")
             }.font(.caption).foregroundStyle(.secondary)
         }
     }

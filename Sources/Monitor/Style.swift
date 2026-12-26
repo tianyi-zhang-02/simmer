@@ -192,25 +192,37 @@ struct TaskBadge: View {
         case "finished","completed","done","succeeded": return ("checkmark","148265")
         case "paused","pausing": return ("pause.fill","986011")
         case "failed","error","crashed": return ("exclamationmark.circle.fill","C33F43")
-        case "unverified","waiting for connection","review move": return ("exclamationmark.triangle.fill","A85C16")
+        case "unverified","waiting for connection","review move","stale": return ("exclamationmark.triangle.fill","A85C16")
         case "queued": return ("clock","527292")
         default: return ("circle","707479")
         }
     }
+    // A run's state as the registry names it is for the code. On the page it is said in plain
+    // words, and the pointer gets a sentence on what it means.
+    private static let plain: [String:(String,String)] = [
+        "running": ("Running","Its process is running."),
+        "reported": ("Self-reported","The run reports its own progress. Bench cannot see its process."),
+        "unverified": ("Unconfirmed","Bench cannot see this run's process right now. That does not mean it ended."),
+        "stale": ("Gone quiet","The run has not reported for over an hour."),
+        "ended": ("Exited","The process is gone. Whether it succeeded was not reported."),
+        "queued": ("Queued","Waiting for its turn."),
+        "paused": ("Paused","Suspended. It keeps its memory and can be resumed."),
+        "completed": ("Completed","The run reported that it finished."),
+        "failed": ("Failed","The run reported a failure."),
+        "cancelled": ("Cancelled","The run was stopped before it finished."),
+    ]
     var body: some View {
         let ink = BenchPalette.ink(style.1,dark:scheme == .dark)
+        let known = Self.plain[state.lowercased()]
         HStack(spacing:5) {
             Image(systemName:style.0).font(.system(size:9,weight:.semibold)).accessibilityHidden(true)
-            Text(state.prefix(1).uppercased()+state.dropFirst()).font(.system(size:11,weight:.semibold)).lineLimit(2)
+            Text(known?.0 ?? state.prefix(1).uppercased()+state.dropFirst()).font(.system(size:11,weight:.semibold)).lineLimit(2)
         }.foregroundStyle(ink).padding(.horizontal,8).padding(.vertical,4)
             .background(ink.opacity(0.11),in:RoundedRectangle(cornerRadius:7,style:.continuous))
+            .help(known?.1 ?? "")
     }
 }
 
-// The app's own look. By day it is a warm stage of paper and ink, the colors of a hearth. By night
-// it is plain: near-black with no color of its own, sheets a shade lighter with a hairline round
-// them, and nothing outlined in ink or lifted on a shadow. Gold is kept for the one thing that is
-// selected. Cool colors are kept for readings, so what is data never passes for decoration.
 // The look of the app's own surfaces. Both appearances are flat and nearly without a hue of their
 // own, and every part of the window is told from the next by its ground: the sidebar is the
 // darkest, the bar with the page's title the lightest, the page between them, and a sheet lies on

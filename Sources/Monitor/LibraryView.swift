@@ -162,8 +162,8 @@ struct LibraryView: View {
             HStack {
                 ResourceSearch(prompt:"Search models or families",query:$query)
                 let cached = library.entries.filter { $0.hasWeights && $0.missing.isEmpty }.count
-                Button("Cached  \(cached)") { cachedOnly.toggle(); needsReview = false }
-                    .buttonStyle(BenchButton(primary:cachedOnly)).help("Only show entries with weights and no known missing files")
+                Button("Downloaded  \(cached)") { cachedOnly.toggle(); needsReview = false }
+                    .buttonStyle(BenchButton(primary:cachedOnly)).help("Only show models whose weights are on disk with no file known to be missing")
                 let missing = library.entries.filter { !$0.missing.isEmpty }.count
                 if missing > 0 || needsReview {
                     Button { needsReview.toggle(); cachedOnly = false } label: {
@@ -193,7 +193,7 @@ struct LibraryView: View {
             ScrollView {
                 LazyVStack(spacing: 2) {
                     if rows.isEmpty {
-                        Text("No matching cached models").foregroundStyle(.secondary).padding(25)
+                        Text("No model matches").foregroundStyle(.secondary).padding(25)
                     }
                     ForEach(ordered, id: \.self) { family in
                         let items = rows.filter { $0.family == family }.sorted {
@@ -328,7 +328,10 @@ private struct LibraryRow: View {
                     Text(entry.source.rawValue).foregroundStyle(.secondary).frame(width: 106, alignment: .leading)
                     HStack(spacing: 6) {
                         Circle().fill(!entry.missing.isEmpty ? Color.sand : entry.hasWeights ? .sage : .gray).frame(width: 8, height: 8)
-                        Text(loaded ? "Loaded" : entry.status)
+                        // Said in plain words: what is on disk, what is missing, what a server has in memory.
+                        Text(loaded ? "Loaded" : !entry.missing.isEmpty ? (entry.missing.count == 1 ? "1 file missing" : "\(entry.missing.count) files missing")
+                             : entry.hasWeights ? "Downloaded" : "No weights")
+                            .help(loaded ? "A model server on this Mac has it in memory" : entry.missing.isEmpty && !entry.hasWeights ? "Only its description is on disk" : "")
                     }.frame(width: 115, alignment: .leading)
                     Text(diskSize(entry.bytes)).monospacedDigit().frame(width: 93, alignment: .trailing)
                     Image(systemName:"chevron.down").rotationEffect(.degrees(shown ? 180 : 0)).font(.caption)
@@ -511,11 +514,11 @@ struct TransfersView: View {
         TimelineView(.periodic(from:.now,by:1)) { _ in
             let rates = downloads.jobs.filter { $0.state == "Downloading" }.compactMap { downloads.rate(for:$0.id).speed() }
             HStack(spacing:18) {
-                metric("All machines", "\(downloads.running) / \(downloads.limits.parallel) active","square.stack")
+                metric("Running now", "\(downloads.running) of \(downloads.limits.parallel) at a time","square.stack")
                 Divider()
-                metric("Measured speed",rates.isEmpty ? "—" : String(format:"%.1f MB/s",rates.reduce(0,+)/1e6),"speedometer")
+                metric("Speed now",rates.isEmpty ? "—" : String(format:"%.1f MB/s",rates.reduce(0,+)/1e6),"speedometer")
                 Divider()
-                metric("Shared limit",downloads.limits.aggregate > 0 ? "\(downloads.limits.aggregate) MB/s" : "Auto","slider.horizontal.3")
+                metric("Speed limit",downloads.limits.aggregate > 0 ? "\(downloads.limits.aggregate) MB/s" : "Auto","slider.horizontal.3")
                     .help("Applies to Hugging Face and file transfers. Ollama manages its own speed.")
                 Divider()
                 metric("Paused",String(downloads.jobs.filter { $0.state == "Paused" }.count),"pause.circle")

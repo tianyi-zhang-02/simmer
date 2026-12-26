@@ -94,7 +94,7 @@ struct WindowsJobs:View {
             Button(run == nil ? "Track" : "Tracked") { track(job) }
                 .disabled(run != nil || !job.trackable).buttonStyle(.borderless)
             Menu {
-                Text("PID \(job.pid) · " + Duration.seconds(job.elapsed).formatted(.time(pattern:.hourMinuteSecond)))
+                Text("PID " + String(job.pid) + " · " + Duration.seconds(job.elapsed).formatted(.time(pattern:.hourMinuteSecond)))
                 Text("Local VRAM · " + job.localText)
                 Text("Allocated · " + job.vramText)
                 Button("Copy PID") {
