@@ -7,7 +7,7 @@
 <meta name="description" content="Simmer is an open-source macOS app that watches training runs on your GPU box. One line per run: progress, time left, expected finish. Reminders still arrive when SSH drops.">
 <meta property="og:title" content="Simmer · Know when the run will finish">
 <meta property="og:description" content="One line per training run: progress, time left, expected finish. Reminders still arrive when SSH drops.">
-<meta property="og:image" content="https://tianyi-zhang-02.github.io/bench/assets/experiments.png">
+<meta property="og:image" content="https://tianyi-zhang-02.github.io/simmer/assets/overview.png">
 <meta property="og:type" content="website">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="assets/favicon.png">
@@ -24,7 +24,7 @@
     <a href="#agents">Agents</a>
     <a href="#build">Build</a>
   </nav>
-  <a class="button small" href="https://github.com/tianyi-zhang-02/bench">GitHub</a>
+  <a class="button small" href="https://github.com/tianyi-zhang-02/simmer">GitHub</a>
 </header>
 
 <main>
@@ -33,7 +33,7 @@
   <h1>Know when the run will finish.</h1>
   <p class="lede">Simmer watches the training jobs on your GPU box and gives each one a line: how far, how long, done by when. It tells you when they end, even if the connection drops first.</p>
   <p class="actions">
-    <a class="button primary" href="https://github.com/tianyi-zhang-02/bench">View on GitHub</a>
+    <a class="button primary" href="https://github.com/tianyi-zhang-02/simmer">View on GitHub</a>
     <a class="button" href="#build">Build from source</a>
   </p>
 </section>
@@ -147,9 +147,9 @@
     <figure class="narrow">
       <picture>
         <source srcset="assets/widget-dark.png" media="(prefers-color-scheme: dark)">
-        <img src="assets/widget-light.png" alt="The desktop card: CPU and memory rings, the top apps by memory, and one line for the run closest to finishing." width="620" height="876" loading="lazy">
+        <img src="assets/widget-light.png" alt="The desktop pet: a small flame with a face, sitting on a chip, and under it the progress and time left of the run closest to finishing." width="352" height="330" loading="lazy">
       </picture>
-      <figcaption>The desktop card carries the run closest to finishing.</figcaption>
+      <figcaption>On the desktop, a small fire carries the run closest to finishing. Its color is the load.</figcaption>
     </figure>
   </div>
 </section>
@@ -179,7 +179,7 @@
 
 $ ./monitorctl report sweep-7 running --progress 60
 $ ./monitorctl finish sweep-7 0</code></pre>
-    <p class="fine">Output trimmed. The full contract is in <a href="https://github.com/tianyi-zhang-02/bench/blob/main/AGENT-USAGE.md">AGENT-USAGE.md</a>.</p>
+    <p class="fine">Output trimmed. The full contract is in <a href="https://github.com/tianyi-zhang-02/simmer/blob/main/AGENT-USAGE.md">AGENT-USAGE.md</a>.</p>
   </div>
 </section>
 
@@ -187,8 +187,8 @@ $ ./monitorctl finish sweep-7 0</code></pre>
   <h2>Build it.</h2>
   <div class="columns">
     <div class="code">
-<pre><code>git clone https://github.com/tianyi-zhang-02/bench.git
-cd bench
+<pre><code>git clone https://github.com/tianyi-zhang-02/simmer.git
+cd simmer
 ./build.sh test
 ./build.sh
 open Bench.app</code></pre>
@@ -205,7 +205,7 @@ open Bench.app</code></pre>
 </main>
 
 <footer>
-  <p><a href="https://github.com/tianyi-zhang-02/bench">Source</a> · <a href="https://github.com/tianyi-zhang-02/bench/blob/main/MANUAL.md">Manual</a> · <a href="https://github.com/tianyi-zhang-02/bench/blob/main/LICENSE">MIT License</a></p>
+  <p><a href="https://github.com/tianyi-zhang-02/simmer">Source</a> · <a href="https://github.com/tianyi-zhang-02/simmer/blob/main/MANUAL.md">Manual</a> · <a href="https://github.com/tianyi-zhang-02/simmer/blob/main/LICENSE">MIT License</a></p>
   <p>Simmer is not affiliated with Weights &amp; Biases, Hugging Face, Ollama or NVIDIA.</p>
 </footer>
 <script src="demo.js?v=1" defer></script>

@@ -7,14 +7,14 @@ reach over SSH. Each run gets one line: how far along it is, how long is
 left, when it should finish, and whether anything has confirmed that. The
 reminders still arrive when the connection drops.
 
-![The Experiments page with three running experiments](docs/assets/experiments.png)
+![Overview: one run going, the time to the next finish, two runs waiting for a machine, and a schedule with a lane for each machine](docs/assets/overview.png)
 
 Simmer, 小火 in Chinese, is what keeping a pot on a low fire is called: you
 do not stand over it, and you are told when it is done. It was called Bench
 until December 2026. The app's file, its data folder and this repository
 still carry the old name, so nothing a user has saved moves.
 
-[Website and live demo](https://tianyi-zhang-02.github.io/bench/) ·
+[Website and live demo](https://tianyi-zhang-02.github.io/simmer/) ·
 [Manual](MANUAL.md) · [For coding agents](AGENT-USAGE.md) ·
 [Contributing](CONTRIBUTING.md)
 
@@ -59,7 +59,7 @@ is built the other way round.
 
 | | |
 | --- | --- |
-| ![Comparing three runs](docs/assets/compare-light.png) | ![The desktop card](docs/assets/widget-dark.png) |
+| ![The Experiments page with three running experiments](docs/assets/experiments.png) | ![Comparing three runs](docs/assets/compare-light.png) |
 
 ## Requirements
 
@@ -92,7 +92,7 @@ Bench.app/Contents/MacOS/Monitor --check --check-demo --check-forecast
 ```
 
 This starts no polling and sends no notification. The
-[website](https://tianyi-zhang-02.github.io/bench/) has a demo you can
+[website](https://tianyi-zhang-02.github.io/simmer/) has a demo you can
 drive: let a run finish, pause it for evaluation, or cut the connection.
 
 ## Finish estimates
