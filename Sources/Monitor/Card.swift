@@ -75,7 +75,7 @@ struct Card: View {
         let shape = RoundedRectangle(cornerRadius:25,style:.continuous)
         VStack(spacing:0) {
             HStack(spacing:7) {
-                Image(nsImage:Brand.face).resizable().interpolation(.high).frame(width:25,height:25)
+                BrandMark(height:25,remote:remote)
                 Text(away && remote.hasWSL ? remote.selected : config.title).font(.system(size:16,weight:.semibold)).minimumScaleFactor(0.7)
                 Spacer(minLength:0)
                 Circle().fill(status.1).frame(width:6,height:6)

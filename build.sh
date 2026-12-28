@@ -44,7 +44,7 @@ if [[ ${1:-} == widget-preview ]]; then
 fi
 if [[ ${1:-} == icon ]]; then
     # The site carries two copies of the icon. This redraws them from the same code as the app's.
-    swiftc "${overlay[@]}" -parse-as-library Tools/Icon.swift Sources/Monitor/PetArt.swift -o .build/icon
+    swiftc "${overlay[@]}" -parse-as-library Tools/Icon.swift Sources/Monitor/Mark.swift Sources/Monitor/PetArt.swift -o .build/icon
     .build/icon docs/assets
     exit
 fi
@@ -52,7 +52,7 @@ app="Bench.app"
 mkdir -p "$app/Contents/MacOS"
 mkdir -p .build/Bench.iconset "$app/Contents/Resources"
 # The icon is the pet at home, so it is drawn by the pet's own code.
-swiftc "${overlay[@]}" -parse-as-library Tools/Icon.swift Sources/Monitor/PetArt.swift -o .build/icon
+swiftc "${overlay[@]}" -parse-as-library Tools/Icon.swift Sources/Monitor/Mark.swift Sources/Monitor/PetArt.swift -o .build/icon
 .build/icon
 swiftc "${overlay[@]}" -O "${flags[@]}" Sources/Monitor/*.swift -o "$app/Contents/MacOS/Monitor"
 swiftc "${overlay[@]}" -O "${flags[@]}" Sources/Agent/main.swift -o "$app/Contents/MacOS/monitorctl"

@@ -291,7 +291,6 @@ struct Dashboard: View {
                     Text(title).font(.system(size: 22, weight: .semibold))
                     Spacer()
                     if model.page == 0 || model.page == 5 {
-                        if remote.hasWSL { ScopeSwitch(remote:remote) }
                         if remote.loading.contains(remote.selected) { ProgressView().controlSize(.small) }
                         Button {
                             remote.loadRuns()
@@ -342,6 +341,15 @@ struct Dashboard: View {
                         Spacer()
                     }.background(alignment:.bottom) { Divider() }.padding(.top,-10)
                 }
+                if model.page == 5 && remote.hasWSL {
+                    // One PC with two systems on it. They are the two parts of that machine's page,
+                    // and not a setting of the whole window.
+                    HStack {
+                        PageTabs(titles:["Windows",remote.snapshot?.hardware?.system ?? "WSL"],
+                                 page:Binding(get:{ remote.windows ? 0 : 1 },set:{ remote.scope($0 == 0) }))
+                        Spacer()
+                    }.background(alignment:.bottom) { Divider() }.padding(.top,-10)
+                }
                 switch model.page {
                 case 0: WorkspaceOverview(openApp: { id in
                     query = ""
@@ -358,8 +366,11 @@ struct Dashboard: View {
                 if model.page != 3 && model.page != 0 {
                     Divider()
                     HStack {
-                        Text(model.historyError ? "History unavailable" : model.hours == 0 ? "No history is kept" : "History kept for \(model.hours) h · one reading a minute")
-                            .foregroundStyle(.secondary)
+                        // A connected machine keeps its own history, on its own terms.
+                        let kept = RemoteRecorder.shared.days
+                        Text(model.page == 5 ? (kept == 0 ? "History of this session only" : "History kept for \(kept) days") + " · read every 15 seconds while it is selected"
+                             : model.historyError ? "History unavailable" : model.hours == 0 ? "No history is kept" : "History kept for \(model.hours) h · one reading a minute")
+                            .foregroundStyle(.secondary).lineLimit(1)
                         Spacer()
                         if model.page == 0 && remote.live, let snap = remote.displayed {
                             Label("SSH · " + Date(timeIntervalSince1970:snap.timestamp).formatted(date:.omitted,time:.standard),systemImage:"clock")

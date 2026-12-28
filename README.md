@@ -1,13 +1,18 @@
-# Bench
+# Simmer
 
 **Know when a training run will finish, and get told when it does.**
 
-Bench is a native macOS app for people who train models on a GPU box they
+Simmer is a native macOS app for people who train models on a GPU box they
 reach over SSH. Each run gets one line: how far along it is, how long is
 left, when it should finish, and whether anything has confirmed that. The
 reminders still arrive when the connection drops.
 
 ![The Experiments page with three running experiments](docs/assets/experiments.png)
+
+Simmer, 小火 in Chinese, is what keeping a pot on a low fire is called: you
+do not stand over it, and you are told when it is done. It was called Bench
+until December 2026. The app's file, its data folder and this repository
+still carry the old name, so nothing a user has saved moves.
 
 [Website and live demo](https://tianyi-zhang-02.github.io/bench/) ·
 [Manual](MANUAL.md) · [For coding agents](AGENT-USAGE.md) ·
@@ -16,13 +21,13 @@ reminders still arrive when the connection drops.
 ## Why
 
 Experiment trackers record everything and say little at a glance. You
-leave a job on a server and nothing tells you when it ends or dies. Bench
+leave a job on a server and nothing tells you when it ends or dies. Simmer
 is built the other way round.
 
 - **One line per run.** Progress, time left and expected finish. Click it
   for what the estimate rests on.
 - **Alerts that survive a dropped link.** macOS holds the reminders, so
-  they fire without SSH and with Bench closed. They say what is confirmed
+  they fire without SSH and with Simmer closed. They say what is confirmed
   and what is only expected.
 - **Hardware next to training.** GPU, VRAM, CPU and memory of the process,
   beside its loss curves.
@@ -30,7 +35,7 @@ is built the other way round.
   JSON. A person still makes the call.
 - **Room for the next run.** Agents register what they are about to run,
   and one board says which GPU has room now and what each waiting run is
-  waiting for. Bench starts nothing itself.
+  waiting for. Simmer starts nothing itself.
 
 ## What is in it
 
@@ -98,7 +103,7 @@ the latest half of the run. One long pause with no match elsewhere is left
 out, while evaluation that recurs is counted. A launcher can also report a
 percentage with `monitorctl report`.
 
-With alerts on, Bench hands macOS two reminders for each run.
+With alerts on, Simmer hands macOS two reminders for each run.
 
 1. Ten minutes before the expected finish, for runs longer than half an
    hour.
@@ -117,12 +122,12 @@ early cannot be predicted, so an estimate is never shown as a result.
 
 ## Privacy
 
-- Bench has no server of its own and sends no telemetry. It talks to your
+- Simmer has no server of its own and sends no telemetry. It talks to your
   SSH host, and to W&B, Hugging Face or Ollama only when you use those
   features.
-- Bench reads `Host` names from `~/.ssh/config`. Over SSH it runs a
+- Simmer reads `Host` names from `~/.ssh/config`. Over SSH it runs a
   read-only Python collector from standard input and installs nothing.
-- A W&B key you enter is stored in the macOS Keychain. Bench can also
+- A W&B key you enter is stored in the macOS Keychain. Simmer can also
   find an existing W&B login on this Mac, or use one on the SSH host. A
   remote key stays on that host.
 - Images written by `--check` show your own apps and hosts unless you add
@@ -135,10 +140,10 @@ Version 0.5. Early.
 - Alerts reach this Mac only. There is no phone relay.
 - Only the selected SSH host is polled.
 - A log with no stated budget gets no estimate.
-- Some internal names predate the name Bench. See
+- Some internal names predate the name Simmer. See
   [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-[MIT](LICENSE). Bench is not affiliated with Weights & Biases, Hugging
+[MIT](LICENSE). Simmer is not affiliated with Weights & Biases, Hugging
 Face, Ollama or NVIDIA.

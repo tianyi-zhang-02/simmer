@@ -1,16 +1,16 @@
-# Bench manual
+# Simmer manual
 
-Reference for every part of Bench. For what it is and how to build it,
+Reference for every part of Simmer. For what it is and how to build it,
 start with the [README](README.md).
 
-Bench is a macOS 13+ SwiftUI desktop panel built with AppKit and a small
+Simmer is a macOS 13+ SwiftUI desktop panel built with AppKit and a small
 C sampler. It builds with Apple Command Line Tools and has no package
 dependencies. Log parsing and transfers run `/usr/bin/python3`. Remote
 features need Python 3 on the SSH host.
 
 The desktop card starts on This Mac. When connected through WSL, click
 Windows for the whole PC or WSL for the Linux environment. For other SSH
-machines use the remote tab. Right-click to open the Bench window or to choose another saved host. The host selection is shared with the dashboard. Returning to This Mac
+machines use the remote tab. Right-click to open the Simmer window or to choose another saved host. The host selection is shared with the dashboard. Returning to This Mac
 keeps the remote available in the dashboard. Click outside the tabs to open
 the overview or remote details. Drag the card to move it.
 
@@ -84,28 +84,61 @@ For example, show a dark two-ring panel without the list or summary.
 ### What is shown
 
 Settings → Display edits the last four keys without touching the file by
-hand. Nothing there changes what Bench records.
+hand. Nothing there changes what Simmer records.
 
 Overview is a column of blocks: running experiments, the machines, the
-history chart and activity. The machines are a list with one line each:
-this Mac first, then every connected machine, with CPU, memory, GPU, the
-GPU memory that is free and the runs that are going on it. A machine with
-several GPUs shows the busiest one and the most room on any one of them. A
-machine that does not answer says so. Click a line for that machine's page.
-Connect a machine is the last line. Right-click a machine to disconnect it.
-The chart opens on the GPU. Tick the ones you want and move them with the
-arrows. The page scrolls when they do not all fit. The first block opens
-with one sentence: how many runs there are, when the next one finishes,
-and whether any is unconfirmed. With nothing running it names the last run
-that ended within a day.
+history chart and activity. The machines, this Mac first and then every
+connected machine, are shown in one of two ways, and the two buttons beside
+Connect a machine choose between them. As cards, each machine has its name
+with its GPU reading opposite, what it is, two rows of ten segments lit for
+how hard the GPU is working and how much of its memory is taken, with what
+is free in words, and under a line what is going on it. As rows, the
+machines share one sheet and their bars stand in one column, so that they
+compare at a glance. Until one is chosen, up to four machines are cards and
+more are rows. What is going on a machine is the run and its time left,
+Idle, No answer, or "Busy · nothing tracked" when its GPU is working while
+no run on it is tracked. This Mac's second quantity is its own memory. A
+machine with several GPUs shows the busiest one and the emptiest one's
+memory. Click a machine for its page. Right-click it to disconnect it.
 
-Click a run's line and it opens in place: a bar from its start to its
+Color on these pages is the color of a load. Each machine has a fire of its
+own, chosen the way the pet's is: red when hardly used, amber, blue when
+the GPU is busy, green for CPU work, violet when memory is nearly full,
+white flat out. Its readings, the bar of a run that is going on it and the
+ring at the top of the page are drawn in that color, and it does not change
+back and forth when a reading hovers at a threshold. A run that is not
+confirmed stays orange, and a state that wants attention carries a sign and
+not only a color.
+
+A host that turns up in ~/.ssh/config while Simmer is running is noticed
+within half a minute, announced once in Events, and offered as a dashed
+card with Connect and Not now. Simmer does not log in to it until it is
+connected: which machines an app may read is the owner's to say. Entries
+for code hosting sites are skipped. The first time Simmer looks, every host
+already in the file counts as known and nothing is announced.
+
+Figures, rings and bars arrive with some inertia: a ring starts empty when
+its page comes up and settles on its value, and settles again when the
+value moves. A change too small to see is taken at once.
+The chart opens on the GPU. Tick the ones you want and move them with the
+arrows. The page scrolls when they do not all fit. The first block is
+drawn, not written. At the top are three figures: how many runs are going,
+the time until the next one finishes inside a ring that shows how far that
+run has got, and how many runs wait for a machine. Under them is a schedule
+with a lane for each machine and time running from left to right. A run
+that is going is a bar from its start to its expected finish, solid up to
+now, with a pale tail for how far the finish may fall either side. A run
+that waits is a dashed outline where the board says it would go: at now
+where there is room, or after the run it waits for. A waiting run with no
+place yet is named under the schedule. A bar turns orange when its run is
+not confirmed. With nothing running the block names the last run that ended
+within a day.
+
+Click a bar and it opens in place: a bar from its start to its
 expected finish with now marked on it, the machine, when it started, what
 the progress is counted in, the last reading, whether it was just seen
-running and which alerts are set. Click again to close it. The arrow that
-appears at the right of the line opens the run in Experiments. On a
-machine's tile, click CPU, Memory or GPU to put that reading in the chart
-below. The rest of the tile opens the machine.
+running and which alerts are set. Click again to close it. Show in
+Experiments goes to the run there. A machine's card opens that machine.
 
 On a machine's own page the four readings at the top do the same: click
 CPU, Memory, GPU or Swap and the chart shows it, in the color of the dot
@@ -136,13 +169,13 @@ Command-1 to Command-5 go to Overview, Experiments, Models, Storage and
 This Mac, in sidebar order. Command-6 goes to the connected machine when
 there is one. Command-comma opens Settings.
 
-One color means one state everywhere. The accent color is a run Bench can
+One color means one state everywhere. The accent color is a run Simmer can
 see running. Orange is a run nothing confirms right now. Yellow is a run
 past its estimate. Gray has no estimate. A healthy run carries no badge.
 
 ### Two widgets
 
-The floating widget is drawn by Bench. By default it is a small pet: a
+The floating widget is drawn by Simmer. By default it is a small pet: a
 flame that lives on a chip. It grows as the run closest to finishing gets
 on, and the strip on the chip is that run's progress in the color of its
 state. The line under it gives the time left. It flickers faster and
@@ -218,20 +251,20 @@ every frame only while it reacts to you. The card refreshes every few
 seconds and is the place for live hardware.
 
 The desktop widget is a system widget for macOS 14 and later. Right-click
-the desktop, choose Edit Widgets and search for Bench. The small size
+the desktop, choose Edit Widgets and search for Simmer. The small size
 shows the run closest to finishing as a ring with the time left inside it.
 The medium size adds the run's details, or two more runs. It shows runs
 only, because the system redraws widgets on its own schedule. When the
 system tints widgets, a symbol marks a run that is unconfirmed or past its
 estimate, so the state does not depend on color.
 
-Bench writes what the widget shows to
+Simmer writes what the widget shows to
 `~/Library/Application Support/WidgetFramework/Widget/status.json`, at
 least once a minute, and asks for a redraw when a run appears or ends,
 contact is lost or regained, or an estimate moves by more than two
 minutes. In between, the widget counts down by itself. The widget is
 sandboxed and can read that one folder and nothing else. When the file is
-more than ten minutes old, Bench is not running or the Mac was asleep, and
+more than ten minutes old, Simmer is not running or the Mac was asleep, and
 every run is shown as unconfirmed.
 
 ## Data
@@ -315,7 +348,7 @@ local GPU memory. Linux uses NVIDIA SM and per-process memory when reported.
 The Mac sampler exposes process CPU and memory. Local and Linux CPU percentages
 use one core as 100%. No whole-device fallback is used.
 
-While Bench is running, a tracked experiment on a connected machine keeps
+While Simmer is running, a tracked experiment on a connected machine keeps
 that machine read even with the dashboard closed. Disconnect stops SSH.
 Samples from the selected machine normally arrive every 15 seconds, and
 from the other connected machines once a minute. Local samples are stored
@@ -336,24 +369,24 @@ persists across launches to avoid repeat notifications.
 
 An agent can register a run before it starts: what it needs, where, and for
 how long. `monitorctl plan` does that, and AGENT-USAGE.md has the details.
-Such a run is Queued. Bench keeps a board of where there is room and says
+Such a run is Queued. Simmer keeps a board of where there is room and says
 where each waiting run stands: Fits now on a machine, After another run with
 that run's expected finish, Behind a run that is ahead in line, or No room.
-Overview lists the waiting runs in order under the ones that are going, and
-counts them in its first sentence. In Experiments a waiting run's line says
+Overview draws the waiting runs on its schedule as dashed outlines and
+counts them at the top. In Experiments a waiting run's line says
 what it asks for, and opens to its place in line and the full sentence.
 
-Bench starts nothing and writes nothing to a remote machine. Whoever
+Simmer starts nothing and writes nothing to a remote machine. Whoever
 registered the run starts it and reports it. The board is made from the
 readings the connected machines already have, so it is current while the
 dashboard is open. `monitorctl capacity` reads the machines afresh every
-time it is asked. A machine that was never connected in Bench is not read
+time it is asked. A machine that was never connected in Simmer is not read
 because a plan names it. An expected finish on the board is an estimate, as everywhere else.
 
 ### Expected finish
 
 Overview and the widget summarize progress. The widget picks the nearest
-expected finish across tracked runs. A run's line on Overview opens to its
+expected finish across tracked runs. A run's bar on Overview opens to its
 details, with Training curves and Resource history right there and Show in
 Experiments, which goes to that run's line and opens it. Experiments lists
 every run on one line, finished ones included, unless Active narrows it: its
@@ -362,12 +395,12 @@ the same bar and facts as on Overview, with the run's note, where it comes
 from, and its actions: training curves, resource history, the W&B link,
 reveal, pause. A run's state is said in plain words, and the pointer over
 it gets a sentence on what it means: Self-reported (the run reports its own
-progress and Bench cannot see its process), Unconfirmed (the process
+progress and Simmer cannot see its process), Unconfirmed (the process
 cannot be seen right now, which does not mean it ended), Gone quiet (no
 report for over an hour), Exited (the process is gone and no result was
 reported). `monitorctl` names the same states reported, unverified, stale
 and ended. A step or epoch budget and two
-timed progress readings give an ETA. Bench can also use the percentage
+timed progress readings give an ETA. Simmer can also use the percentage
 reported by a launcher. Early stopping, evaluation and stalled logs may
 change the result. A full progress bar alone never confirms success.
 
@@ -378,14 +411,14 @@ counted. The range shown with the basis is never narrower than a quarter
 of the time left. A running experiment shows at most 99%. An estimate
 that has passed says so instead of counting below zero.
 
-With alerts enabled, Bench schedules local Mac reminders about ten minutes
+With alerts enabled, Simmer schedules local Mac reminders about ten minutes
 before the ETA for runs expected to take at least 30 minutes. It also
 schedules an unconfirmed reminder three minutes after the estimate. A
 process still seen running pushes that reminder back. Scheduled reminders
-can fire after SSH disconnects or Bench quits. Sound and delivery depend
+can fire after SSH disconnects or Simmer quits. Sound and delivery depend
 on macOS notification settings and Focus. There is no phone relay.
 
-Reconnect to the tracked host with Bench open for updated readings. A new
+Reconnect to the tracked host with Simmer open for updated readings. A new
 ETA replaces pending reminders. After an unconfirmed reminder, a fresh
 future ETA for a process seen running triggers a correction. A confirmed
 exit cancels pending reminders. Turning alerts off cancels them too.
@@ -449,11 +482,11 @@ distinct steps. Checkpoints are never loaded.
 ### Automatic training log discovery
 
 Experiments → Find runs automatically is on by default. About every 45 seconds,
-Bench checks local Python and training runtimes and the current SSH host
+Simmer checks local Python and training runtimes and the current SSH host
 when that host is polling. It uses the sampled process list (up to 64
 candidates per scan). Windows requires WSL interop and an absolute output
 or log directory in the command line, such as --log_dir "D:\\runs\\trial".
-On Mac and Linux, Bench also checks open log writers and conventional
+On Mac and Linux, Simmer also checks open log writers and conventional
 runs, lightning_logs and wandb subfolders of the working directory.
 A matching W&B metadata program can identify custom script names.
 Discovery checks at most two levels below each root, skips symlinks
@@ -476,7 +509,7 @@ Only recognized metric names are graphed. Custom tags, media and histograms are 
 
 ### W&B Cloud
 
-Open Experiments → Add run → W&B Cloud. Bench checks the local W&B Cloud login
+Open Experiments → Add run → W&B Cloud. Simmer checks the local W&B Cloud login
 when you open the sheet. It can use WANDB_API_KEY inherited by the app
 for the cloud host or the exact api.wandb.ai record written by wandb
 login in NETRC, ~/.netrc or ~/_netrc. A Finder launch may not inherit
@@ -484,29 +517,29 @@ your shell environment. Disconnect disables automatic reuse. Choose
 Check this Mac to reconnect explicitly.
 
 Open W&B in browser opens the official authorize page. Web sign-in alone
-does not grant Bench API access. For five minutes while the sheet is open,
-Bench checks for a changed CLI login file. On verification it brings Bench
+does not grant Simmer API access. For five minutes while the sheet is open,
+Simmer checks for a changed CLI login file. On verification it brings Simmer
 forward. You can also drop a W&B API key as text or use the secure field.
-Stop checking or close the sheet to end the wait. Bench does not read
+Stop checking or close the sheet to end the wait. Simmer does not read
 browser cookies or monitor the clipboard. The verified key is stored in
 macOS Keychain. Disconnect leaves W&B CLI files untouched.
 
 Check both looks for a login on the selected SSH host: the WSL SSH user
-and the Windows user exposed by WSL interop. Bench remembers a host you
+and the Windows user exposed by WSL interop. Simmer remembers a host you
 have checked this way and checks it again whenever W&B Cloud opens with
 that host selected. If this Mac has no login and only one remote login
-verifies, Bench selects it. Otherwise choose Use login. After
+verifies, Simmer selects it. Otherwise choose Use login. After
 disconnecting, use Check both to check again.
 
 Remote queries use Python on the SSH host. Windows lookup uses the
 PowerShell user's profile, standard W&B login files and visible environment
 settings on that same machine. The key stays on the remote computer.
-Bench stores the selected SSH alias, OS and W&B account name on this Mac.
+Simmer stores the selected SSH alias, OS and W&B account name on this Mac.
 Each remote data request checks the account again before reading the
 project. A changed account requires reconnecting. Live sync needs SSH
-access to the saved host. Disconnect in Bench leaves remote logins intact.
+access to the saved host. Disconnect in Simmer leaves remote logins intact.
 
-Bench lists the default entity, personal
+Simmer lists the default entity, personal
 workspace and teams returned by W&B, then reads their projects in pages.
 Search by team or project and select individual projects or all visible
 matches in a team. Use Add a project by path for a shared project missing
@@ -522,10 +555,10 @@ runs. Each finished history is saved atomically. The index changes only
 after all selected histories have been processed.
 Successful sync replaces the cloud list with the selected projects and
 saves the selection. The first successful sync enables 15-minute refresh
-while Bench is open. Disable the toggle for manual sync. Disconnect
+while Simmer is open. Disable the toggle for manual sync. Disconnect
 removes the Keychain entry and stops new syncs, keeping local snapshots.
 
-Bench saves W&B histories on this Mac in
+Simmer saves W&B histories on this Mac in
 ~/Library/Application Support/WidgetFramework/Resources/Wandb. It reads
 step ranges in pages of 1,500, up to 100,000 distinct steps per run.
 The cache contains recognized training data, up to 256 filtered scalar
@@ -535,12 +568,12 @@ read the cache without contacting W&B. Use Parameters for the saved
 configuration and the lower metric selector for custom charts.
 Unchanged completed runs are reused across refreshes.
 
-For an initial offline download with no account connected, launch Bench
+For an initial offline download with no account connected, launch Simmer
 with --connect SSH_ALIAS --cache-wandb-projects N. This uses the WSL
 login, checks the number of visible projects before selecting them all
 and remembers their paths. Only use it when every visible project is
 intended. A pending download survives relaunches and retries every minute
-while Bench runs. While a download is running or waiting, Experiments shows
+while Simmer runs. While a download is running or waiting, Experiments shows
 it beside the Find runs automatically switch. Cancel it there or in Add run → W&B Cloud.
 
 The list groups exact entity/project/run_id matches without rewriting
@@ -568,7 +601,7 @@ Device resource history retains its own time axis.
 Select a connected machine to see the CPU, logical CPU count, system,
 GPU, driver and memory. For WSL connections, the overview, remote detail and desktop
 widget share a Windows / WSL switch. Windows is selected on first successful
-host detection. Bench remembers the choice per SSH alias. During monitoring,
+host detection. Simmer remembers the choice per SSH alias. During monitoring,
 both scopes are sampled every 15 seconds and saved separately. Older samples
 stay in WSL. Only metric values are archived, never process lists.
 
@@ -609,15 +642,21 @@ cross beside a connected machine in Add Remote, takes a machine off the list and
 it. Its saved history stays. Finding runs automatically still looks at the selected machine and
 this Mac only. Use Events to opt into background monitoring for the selected host for this session.
 
-One PC that runs Windows with Linux inside it is one machine, with one line and one GPU. Its
-page switches between the two views.
+One PC that runs Windows with Linux inside it is one machine with one GPU, and one card on Overview.
+The machine's page has a part for each system, Windows and WSL, under its title. The Overview
+chart asks which system to draw only for CPU and memory, where the two differ.
+
+A connected machine's page is laid out like this Mac's: four readings, CPU, memory, GPU and GPU
+memory, each of which puts itself in the chart below when clicked, then that machine's own
+history, a line saying what the machine is, and its processes. With several GPUs the readings
+and the chart are the first GPU's, and every GPU has a line under the chart.
 
 
 Overview → Device history compares this Mac (solid line) with the selected
 SSH machine (dashed line). Choose memory, CPU, GPU or remote VRAM and hover
 to compare readings. Memory is a percentage of each device’s own RAM.
 GPU and VRAM use the first reported remote GPU. Both scopes show whole-device GPU metrics. Gaps in coverage remain blank. Remote metrics use
-local receipt times. Bench stores the SSH alias, timestamp and four utilization
+local receipt times. Simmer stores the SSH alias, timestamp and four utilization
 percentages in `~/Library/Application Support/WidgetFramework/RemoteHistory/metrics.sqlite`.
 It does not save remote process lists. Each reading commits independently.
 History is available while offline. Periods without monitoring stay blank.
@@ -626,7 +665,7 @@ Settings → Remote history controls retention across all SSH aliases. Choose
 Session only, 1, 3, 7, 14 or 30 days. The default is 7 days. Apply confirms
 shorter retention before clearing expired records. Session only clears the
 database and keeps up to 7 days in memory until quit. Changing the setting
-in widget.json applies directly. Bench prunes on startup, on changes and
+in widget.json applies directly. Simmer prunes on startup, on changes and
 hourly while running. Reusing an SSH alias for another computer also reuses
 its history. Choose 30d in Overview for longer comparisons.
 Local history follows historyHours. A wider chart range does not extend retention.
@@ -634,7 +673,7 @@ Local history follows historyHours. A wider chart range does not extend retentio
 Open Settings (Command–comma) to choose a mode, switch between Mist, Ocean,
 Pine and Iris, or edit individual colors. Apply writes theme, palette and remoteHistoryDays
 to widget.json. The widget uses the same mode and the same palette. Custom ringColors override the local rings.
-Bench adjusts palette contrast by appearance. Task states keep consistent
+Simmer adjusts palette contrast by appearance. Task states keep consistent
 icons, text and colors across palettes. Bars in task lists compare each
 value with the largest visible value in its column. CPU at 100% uses one core.
 
@@ -672,7 +711,7 @@ Remote Storage lists capacity per drive and indexes selected cache, models and
 experiment directories. The index is bounded and does not cover the whole disk.
 Metadata-only entries have no detected weights. Copy Path uses the remote path.
 
-Choose Download or select a remote drive and use Download here. Bench retrieves
+Choose Download or select a remote drive and use Download here. Simmer retrieves
 public Hugging Face files directly on Linux or WSL via Python 3.9+ over SSH.
 No credentials are forwarded by the downloader. Choose a writable drive and
 confirm the destination under `Bench/Models`. Downloads pin the commit, check
@@ -685,16 +724,16 @@ External volumes use `Bench/.cache/huggingface/hub`. Ollama controls its own sto
 Download opens a confirmation sheet for a local Ollama tag or Hugging Face
 repository. Use a relative filename to limit the transfer. A missing snapshot
 shard offers Repair from its row menu using the original commit. Ollama needs
-its local service running. Bench uses the Python environment of the installed hf launcher when available,
+its local service running. Simmer uses the Python environment of the installed hf launcher when available,
 with HTTP mode and the existing Hugging Face cache. Live speed control needs a Python-based hf launcher. Ollama pulls use the streaming API on 127.0.0.1:11434.
 The server controls reuse of its cached layers. A public remote Hugging Face download records
 its commit and partial files in the selected cache under .bench-downloads.
-Bench requests the remaining range and verifies the returned Content-Range,
+Simmer requests the remaining range and verifies the returned Content-Range,
 file size and any supplied LFS checksum before publishing. A server that
 ignores the range causes a safe stop. Cancellation may leave partial files.
 
 Storage reports the selected local drive's capacity separately from the
-folders Bench watches across all drives. Use Add Folder for project or external
+folders Simmer watches across all drives. Use Add Folder for project or external
 disk folders. Each folder is one line: its name and where it is, what it
 contains, how long ago it last changed and its size. Click a line for the
 full path, the runs that write there, and its two actions: Reveal in Finder,
@@ -702,11 +741,11 @@ and Keep out of Old and large. That list holds folders of 1 GB or more that
 have not changed for 30 days. A folder marked In use belongs to a run that
 is still going or is shared by several models, and is never on that list.
 Both actions are in the line's context menu too. A kept folder is marked
-Kept. Bench does not automatically remove files.
+Kept. Simmer does not automatically remove files.
 
 ## Transfers and events
 
-Use Copy or move in the model row menu. Bench copies the whole repository
+Use Copy or move in the model row menu. Simmer copies the whole repository
 or standalone model folder, including hidden files. Check the contents and
 trust the source and destination before confirming. Ollama shared layers,
 incomplete entries and metadata-only entries are excluded. Copying files
@@ -715,7 +754,7 @@ does not convert a model to a different runtime or precision.
 Cross-machine copies use SSH between this Mac and one Linux machine.
 On one machine you can copy or explicitly move between distinct disks.
 A move removes source files after verification. Stop active writers first.
-Bench needs Python 3.9+ on both ends and a destination supporting exclusive
+Simmer needs Python 3.9+ on both ends and a destination supporting exclusive
 rename. Existing destinations are never merged. Temporary files are staged
 on the target and read back for SHA-256 verification. If interrupted after
 publication, inspect both folders before retrying.
@@ -723,7 +762,7 @@ publication, inspect both folders before retrying.
 Pending jobs are saved atomically in
 `~/Library/Application Support/WidgetFramework/Resources/Transfers/queue.json`.
 The queue contains paths, SSH aliases and job metadata. It excludes provider
-logs, tokens and SSH keys. Opening Bench restores queued and interrupted
+logs, tokens and SSH keys. Opening Simmer restores queued and interrupted
 copies and downloads, including after a reboot. No login item is installed.
 Cancelled or completed jobs stay out of the queue. An interrupted move
 requires Review before restarting, because it can remove source files.
@@ -746,7 +785,7 @@ Lower concurrency lets existing jobs finish. The scheduler
 skips tasks whose type is saturated or whose destination is already in use.
 
 Hugging Face rate limiting requires a Python hf installation with the requests
-backend on this Mac. Bench paces remote public downloads, SSH senders and
+backend on this Mac. Simmer paces remote public downloads, SSH senders and
 disk copies directly. Ollama manages network traffic in its own service and
 is excluded from speed limits. Its tasks count toward the concurrency limit.
 
@@ -754,12 +793,12 @@ Drag a task to the top or click its up arrow to give one task priority
 across all machines. Click the highlighted arrow to restore equal sharing.
 A boosted transfer initially gets 70% of the shared limit. The rest is
 shared equally, with unused capacity redistributed subject to each cap.
-Without a total limit, Bench estimates the pool from recent concurrent
+Without a total limit, Simmer estimates the pool from recent concurrent
 throughput after warm-up and leaves the boosted task at its own ceiling.
 The displayed speed is measured. Expand the row for its current allocation.
 
 Changing priority among running workers updates their budgets in place.
-When a slot is required, Bench can interrupt a resumable download or copy
+When a slot is required, Simmer can interrupt a resumable download or copy
 and automatically requeue it. Moves, finalization and Ollama workers keep
 their slots. Paused tasks stay paused. Priority and order survive restart.
 Pause All and Resume All affect all machines. Queue settings, order and
@@ -769,16 +808,16 @@ Use Pause on an active, queued or reconnecting job. Pausing closes the active
 transfer and keeps its partial files while other jobs run. Resume requeues it.
 Manual pauses persist across restarts. A move that needs confirmation stays
 in Review move. Final verification and source removal cannot be paused.
-Ollama may continue a shared pull independently of Bench.
+Ollama may continue a shared pull independently of Simmer.
 
 The progress line shows bytes present including cached data. The rate uses
 recent byte differences and excludes data already present when resuming.
 ETA covers the remaining transfer, excluding verification. Speed and ETA
 stay blank until enough samples arrive and expire after five idle seconds.
 Ollama reports the current layer, with the rate reset at layer boundaries.
-Bench shows step progress when byte totals are unavailable.
+Simmer shows step progress when byte totals are unavailable.
 
-After a network interruption, Transfers shows Waiting for connection. Bench retries after 5, 10, 20, 40
+After a network interruption, Transfers shows Waiting for connection. Simmer retries after 5, 10, 20, 40
 and then 60 seconds between attempts. Other queued work can run meanwhile.
 Use Retry now to reconnect early. Cancel or explicitly disconnect the peer
 to stop automatic retries. A new copy with the

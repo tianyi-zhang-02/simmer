@@ -61,12 +61,47 @@ import WidgetCore
         return now.timeIntervalSince1970 - reading.timestamp < (host == selected ? 60 : 200)
     }
     func reading(_ host:String) -> RemoteSnapshot? { latest[host] }
-    // The machine as its owner chose to look at it: the whole Windows PC, or the Linux inside it.
-    func shown(_ host:String) -> RemoteSnapshot? {
-        guard let reading = latest[host] else { return nil }
-        if host == selected { return windows ? reading.windowsSnapshot : reading }
-        let wide = preferences[host] ?? (checking ? nil : UserDefaults.standard.object(forKey:"windowsView."+host) as? Bool) ?? false
-        return wide ? reading.windowsSnapshot ?? reading : reading
+    // Hosts that turned up in ~/.ssh/config since it was last looked at. They are offered on
+    // Overview and announced once. None is read until its owner connects it: which machines an app
+    // may log in to is not the app's to decide.
+    @Published private(set) var found = [String]()
+    private var lookDue = Date.distantPast
+    // Entries that are in an SSH configuration for other things than a machine to watch.
+    private static let elsewhere = ["github","gitlab","bitbucket","gitee","codeberg","sourcehut","git."]
+    func lookForMachines(now:Date = Date()) {
+        guard !checking, now >= lookDue else { return }
+        lookDue = now.addingTimeInterval(30)
+        let current = Remote.aliases()
+        if current != aliases { aliases = current }
+        let defaults = UserDefaults.standard
+        guard let known = defaults.stringArray(forKey:"knownSSH") else {
+            // The first look. Everything already there is known, and nothing is announced.
+            defaults.set(current,forKey:"knownSSH")
+            return
+        }
+        let new = current.filter { host in
+            !known.contains(host) && !saved.contains(host) && !Self.elsewhere.contains { host.lowercased().contains($0) }
+        }
+        for host in new where !found.contains(host) {
+            Events.shared.add(host,"New host in ~/.ssh/config. Connect it on Overview to follow its GPU and runs.")
+        }
+        if new != found { found = new }
+    }
+    // The owner has seen a host that turned up, and connected it or let it be.
+    func dismiss(_ host:String) {
+        found.removeAll { $0 == host }
+        guard !checking else { return }
+        var known = UserDefaults.standard.stringArray(forKey:"knownSSH") ?? []
+        if !known.contains(host) { known.append(host); UserDefaults.standard.set(known,forKey:"knownSSH") }
+    }
+    // How hard a machine is working, for the color of its fire: its busiest GPU, its fullest
+    // GPU memory, its CPU.
+    nonisolated static func load(_ reading:RemoteSnapshot) -> Workload {
+        let full = reading.gpus.compactMap { card -> Double? in
+            guard let used = card.used, let total = card.total, total > 0 else { return nil }
+            return Double(used)/Double(total)
+        }.max()
+        return Workload(gpu:reading.gpus.compactMap(\.utilization).max().map { Double($0)/100 },cpu:reading.cpu.map { $0/100 },memory:full)
     }
     // Stops reading a machine and takes it off the list. Its saved history stays.
     func forget(_ host:String) {
@@ -74,6 +109,7 @@ import WidgetCore
         if !checking { UserDefaults.standard.set(saved,forKey:"savedSSH") }
         if selected == host { select("") }
         latest[host] = nil; failures[host] = nil; dues[host] = nil; misses[host] = nil
+        MachineFires.shared.forget(host)
     }
     @Published var choosing = false
     @Published var windowsSearch = ""
@@ -87,6 +123,15 @@ import WidgetCore
             aliases = Demo.hosts
             saved = Demo.hosts
             latest = Demo.readings()
+            for (host,reading) in latest { MachineFires.shared.read(host,Self.load(reading)) }
+            if args.contains("--check-found") { found = ["render-node-7"] }
+            // Their last hour too, which in a capture is kept in memory only.
+            for host in Demo.hosts {
+                for reading in Demo.remoteHistory(host) {
+                    RemoteRecorder.shared.record(reading,host:host)
+                    if host == Demo.hosts[0] { RemoteRecorder.shared.record(reading,host:"windows:"+host) }
+                }
+            }
             return
         }
         if let i = args.firstIndex(of: "--connect"), i + 1 < args.count, aliases.contains(args[i+1]) {
@@ -137,6 +182,7 @@ import WidgetCore
             UserDefaults.standard.set(saved, forKey: "savedSSH")
         }
         if selected != name { windowsSearch = ""; background = false; due = .distantPast }
+        if found.contains(name) { dismiss(name) }
         if name.isEmpty { widgetRemote = false }
         selected = name
         UserDefaults.standard.set(name, forKey: "selectedSSH")
@@ -145,7 +191,8 @@ import WidgetCore
     // One reading of one connected machine, whichever it is. What follows from a reading is the
     // same for all of them: the runs on it are confirmed, its alerts are raised, its history kept.
     func fetch(_ host:String) async {
-        guard !host.isEmpty, aliases.contains(host), loading.insert(host).inserted else { return }
+        // A capture meant to be shared shows stand-in machines, and nothing is read for it.
+        guard !Self.demo, !host.isEmpty, aliases.contains(host), loading.insert(host).inserted else { return }
         defer { loading.remove(host) }
         if host == selected { due = Date().addingTimeInterval(15) }
         let wsl = latest[host]?.hardware?.system.hasPrefix("WSL") == true
@@ -165,6 +212,7 @@ import WidgetCore
                 RemoteRecorder.shared.record(DeviceReading(gap:received),host:"windows:"+host)
             }
             latest[host] = info
+            MachineFires.shared.read(host,Self.load(info),now:received)
             if host == selected && hasWSL && preferences[host] == nil && info.windows != nil { scope(windows) }
             failures[host] = nil
             misses[host] = nil
@@ -331,8 +379,8 @@ struct Sidebar: View {
     var body: some View {
         VStack(alignment:.leading,spacing:3) {
             HStack(spacing:8) {
-                Image(nsImage:Brand.face).resizable().interpolation(.high).frame(width:39,height:39)
-                Text("Bench").font(.system(size:21,weight:.bold,design:.serif))
+                BrandMark(height:39,remote:remote)
+                BrandWord(remote:remote)
             }.padding(.leading,6).padding(.bottom,18)
             // Three groups by what one comes here to do: follow runs, look after what is on disk,
             // and look at a machine. What belongs to one machine is on that machine's page.
@@ -356,7 +404,7 @@ struct Sidebar: View {
             .popover(isPresented: $remote.choosing) {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Connect a machine").font(.headline)
-                    Text("These are the hosts in ~/.ssh/config. Bench only reads from a host: it needs Linux with Python 3 and a host key you have already accepted.")
+                    Text("These are the hosts in ~/.ssh/config. Simmer only reads from a host: it needs Linux with Python 3 and a host key you have already accepted.")
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     ResourceSearch(prompt:"Filter hosts",query:$remote.hostSearch)
                     // Every host is offered, the ones used before first. Nobody should have to
@@ -389,7 +437,7 @@ struct Sidebar: View {
                                             remote.forget(name)
                                             if shown { remote.choosing = false; navigate(0, 0) }
                                         } label: { Image(systemName:"xmark").font(.caption.weight(.semibold)).frame(width:22,height:28).contentShape(Rectangle()) }
-                                            .buttonStyle(RowButton(reach:0)).help("Disconnect " + name + ". Bench stops reading it.")
+                                            .buttonStyle(RowButton(reach:0)).help("Disconnect " + name + ". Simmer stops reading it.")
                                             .accessibilityLabel("Disconnect " + name)
                                     }
                                 }
@@ -428,20 +476,6 @@ struct Sidebar: View {
                         .keyboardShortcut(KeyEquivalent(Character(String(i+1))),modifiers:.command)
                 }.opacity(0).accessibilityHidden(true)
             }
-    }
-}
-
-private struct Block<Content: View>: View {
-    let name: String
-    let icon: String
-    @ViewBuilder let content: () -> Content
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label(name, systemImage: icon).font(.system(size: 15, weight: .semibold)).lineLimit(1)
-            Divider()
-            content()
-        }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
-            .benchSurface()
     }
 }
 
@@ -585,92 +619,86 @@ extension RemoteSnapshot {
     var ramLine:String { String(format:"%.1f / %.1f GiB",Double(ramUsed)/1073741824,Double(ram)/1073741824) }
 }
 
-private struct HardwarePanel: View {
-    let info:RemoteSnapshot.Hardware
-    var body:some View {
-        VStack(alignment:.leading,spacing:9) {
-            HStack {
-                Label(info.processor ?? "Processor unavailable",systemImage:"cpu").font(.headline)
-                Spacer()
-                if let threads = info.threads { Text("\(threads) logical CPUs") }
-            }
-            HStack(spacing:12) {
-                Label(info.system,systemImage:"terminal").help(info.kernel)
-                if let installed = info.installed {
-                    Divider().frame(height:14)
-                    let sizes = (info.modules ?? []).map { String(format:"%.0f",Double($0)/1073741824) }
-                    Text(String(format:"Host RAM  %.0f GiB",Double(installed)/1073741824))
-                        .help(sizes.joined(separator:" + ") + " GiB installed on Windows")
-                } else if info.system.hasPrefix("WSL") { Text("Host RAM unavailable") }
-                if let driver = info.driver { Divider().frame(height:14); Text("NVIDIA driver  " + driver) }
-            }.foregroundStyle(.secondary)
-        }.padding(15).benchSurface()
-    }
-}
-
-struct ScopeSwitch:View {
-    @ObservedObject var remote:Connections
-    @Namespace private var indicator
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    @Environment(\.colorScheme) private var scheme
-
-    var body:some View {
-        HStack(spacing:2) {
-            ForEach([true,false],id:\.self) { win in
-                let active = remote.windows == win
-                Button { remote.scope(win) } label: {
-                    Text(win ? "Windows" : remote.snapshot?.hardware?.system ?? "WSL").font(.system(size:12,weight:.semibold))
-                        .foregroundStyle(active ? Color.primary : Color.secondary)
-                        .frame(width:79,height:27)
-                        .background {
-                            if active {
-                                RoundedRectangle(cornerRadius:8,style:.continuous)
-                                    .fill(Color.white.opacity(scheme == .dark ? 0.14 : 0.97))
-                                    .shadow(color:.black.opacity(0.08),radius:2,y:1)
-                                    .matchedGeometryEffect(id:"scope",in:indicator)
-                            }
-                        }.contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
-            }
-        }.padding(3).background(Color.primary.opacity(0.067),in:RoundedRectangle(cornerRadius:11))
-            .animation(reduced || checkReducedMotion ? nil : .benchNavigation,value:remote.windows)
-            .help("Switch overview, history and desktop widget together")
-    }
-}
-
 struct RemoteDetail: View {
     @Environment(\.benchPalette) private var palette
     @ObservedObject var remote: Connections
     @State private var search = ""
     @State private var trackingError = ""
+    // What the chart draws, in the chart's own order: GPU, GPU memory, CPU, memory.
+    @State private var metric = 0
+
+    // A reading is also the chart's switch, as on this Mac's page.
+    private func tile(_ name:String,_ value:Double?,_ note:String,_ index:Int) -> some View {
+        let picked = metric == index
+        return Button { metric = index } label: {
+            VStack(alignment:.leading,spacing:5) {
+                HStack(spacing:6) {
+                    Circle().fill(picked ? palette.remote : Color.primary.opacity(0.14)).frame(width:7,height:7)
+                    Text(name).foregroundStyle(picked ? Color.primary : Color.secondary).lineLimit(1)
+                }
+                Text(value.map { String(format:"%.0f%%",$0) } ?? "—").font(.title.weight(.medium)).monospacedDigit()
+                Text(note).font(.callout).monospacedDigit().foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            }.frame(maxWidth:.infinity,alignment:.leading).padding(7).contentShape(Rectangle())
+        }.buttonStyle(RowButton(reach:0)).padding(6).benchSurface()
+            .help("Show " + name + " in the chart").accessibilityAddTraits(picked ? .isSelected : [])
+    }
+    // What the machine is, in one quiet line.
+    private func facts(_ snap:RemoteSnapshot) -> String {
+        var parts = [snap.host]
+        if let info = snap.hardware {
+            if let processor = info.processor { parts.append(processor) }
+            parts.append(info.system)
+            if let installed = info.installed { parts.append(String(format:"%.0f GiB installed",Double(installed)/1073741824)) }
+            if let driver = info.driver { parts.append("NVIDIA driver " + driver) }
+        }
+        let drive = remote.windows ? (remote.snapshot?.windows?.drive ?? "Drive") : "Home disk"
+        parts.append(drive + " " + bytesText(snap.diskFree) + " free of " + bytesText(snap.disk))
+        return parts.joined(separator:"  ·  ")
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if let failure = remote.failures[remote.selected] { Text(failure).foregroundStyle(.orange) }
+            if let failure = remote.failures[remote.selected] { Text(failure).foregroundStyle(.orange).lineLimit(2) }
             if remote.windowsMissing {
                 Text("Windows counters unavailable. Retrying automatically. WSL is still connected.").foregroundStyle(.secondary)
                 Spacer()
             } else if remote.live, let snap = remote.displayed {
-                HStack {
-                    Text(snap.host).font(.headline)
-                    Spacer()
-                    Text("Last reading \(Date(timeIntervalSince1970: snap.timestamp), style: .time)").foregroundStyle(.secondary)
+                let gpu = snap.gpus.first
+                let ram:Double? = snap.ram > 0 ? Double(snap.ramUsed)/Double(snap.ram)*100 : nil
+                let held:Double? = gpu.flatMap { card in card.total.flatMap { all in all > 0 ? card.used.map { Double($0)/Double(all)*100 } : nil } }
+                let room = gpu.flatMap { card in card.used.flatMap { used in card.total.map { String(format:"%.1f / %.1f GiB",Double(used)/1024,Double($0)/1024) } } }
+                // The chart follows the first GPU, so with several the readings say which one they are.
+                let card = snap.gpus.count > 1 ? "GPU 0" : "GPU"
+                HStack(spacing:14) {
+                    tile("CPU",snap.cpu,snap.hardware?.threads.map { "\($0) logical CPUs" } ?? " ",2)
+                    tile(snap.ramLabel,ram,snap.ramLine,3)
+                    tile(card,gpu?.utilization.map(Double.init),gpu?.temperature.map { "\($0) °C" } ?? (gpu == nil ? "none found" : " "),0)
+                    tile(card + " memory",held,room ?? "not read",1)
                 }
-                if let info = snap.hardware { HardwarePanel(info:info) }
-                HStack {
-                    Block(name: "CPU", icon: "cpu") { Text(snap.cpu.map { String(format:"%.1f%%",$0) } ?? "—") }
-                    Block(name: snap.ramLabel, icon: "memorychip") { Text(snap.ramLine) }
-                    Block(name: remote.windows ? (remote.snapshot?.windows?.drive ?? "") + " free" : "Home disk free", icon: "externaldrive") { Text(bytesText(snap.diskFree) + " / " + bytesText(snap.disk)) }
-                }
-                ForEach(snap.gpus.indices, id: \.self) { index in
-                    let gpu = snap.gpus[index]
-                    Block(name: gpu.name + (remote.hasWSL ? " · Whole GPU" : ""), icon: "display") {
-                        HStack {
-                            if let usage = gpu.utilization { Text("GPU \(usage)%") }
-                            if let used = gpu.used, let total = gpu.total { Text(String(format:"VRAM %.1f / %.1f GiB",Double(used)/1024,Double(total)/1024)) }
-                            if let temp = gpu.temperature { Text("\(temp) °C") }
+                DeviceHistory(points:[],remote:remote,metric:$metric,solo:true).frame(height:168)
+                    .padding(.horizontal,17).padding(.vertical,12).benchSurface()
+                HStack(spacing:10) {
+                    Text(facts(snap)).lineLimit(1).truncationMode(.middle).textSelection(.enabled).help(snap.hardware?.kernel ?? "")
+                    Spacer(minLength:6)
+                    Text("Read \(Date(timeIntervalSince1970: snap.timestamp), style: .time)")
+                }.font(.callout).foregroundStyle(.secondary)
+                if snap.gpus.count > 1 {
+                    // Every GPU on one line, since the readings above are the first one's.
+                    VStack(spacing:0) {
+                        ForEach(snap.gpus.indices,id:\.self) { index in
+                            let each = snap.gpus[index]
+                            HStack(spacing:12) {
+                                Text("GPU \(index)").fontWeight(.medium).frame(width:52,alignment:.leading)
+                                Text(each.name).foregroundStyle(.secondary).lineLimit(1)
+                                Spacer(minLength:6)
+                                Text(each.utilization.map { "\($0)%" } ?? "—").frame(width:50,alignment:.trailing)
+                                Text(each.used.flatMap { used in each.total.map { String(format:"%.1f / %.1f GiB",Double(used)/1024,Double($0)/1024) } } ?? "—")
+                                    .frame(width:130,alignment:.trailing)
+                                Text(each.temperature.map { "\($0) °C" } ?? "—").frame(width:54,alignment:.trailing)
+                            }.font(.callout).monospacedDigit().frame(height:30)
+                            if index != snap.gpus.count-1 { Divider() }
                         }
-                    }
+                    }.padding(.horizontal,17).padding(.vertical,4).benchSurface()
                 }
                 if remote.windows, let data = remote.snapshot?.windows {
                     WindowsJobs(remote:remote,data:data).id(remote.historyHost)
@@ -749,8 +777,31 @@ struct EventButton: View {
     }
 }
 
-// The logo beside the app's name. It is shown small, so it is the pet's face from close by and not
-// the whole icon with its chip.
-enum Brand {
-    static let face: NSImage = Bundle.main.url(forResource:"BenchFace",withExtension:"png").flatMap { NSImage(contentsOf:$0) } ?? NSApp.applicationIconImage
+// The app's name beside its mark, with the small flame on its i in the same color.
+struct BrandWord: View {
+    var size = 21.0
+    @ObservedObject var remote: Connections
+    @ObservedObject private var fire = PetFire.shared
+    @ObservedObject private var forecasts = RunForecasts.shared
+    var body: some View { Wordmark(size: size, fuel: BrandMark.fuel(remote)) }
+}
+
+// The mark beside the app's name, and wherever else the app names itself: the fire alone, with no
+// tile under it, in the color the pet burns while a run is followed.
+struct BrandMark: View {
+    var height = 39.0
+    @ObservedObject var remote: Connections
+    @ObservedObject private var fire = PetFire.shared
+    @ObservedObject private var forecasts = RunForecasts.shared
+    @Environment(\.colorScheme) private var scheme
+    // The color of the load, or the plain fire while nothing is followed.
+    @MainActor static func fuel(_ remote: Connections) -> PetFuel {
+        RunForecasts.shared.rows(remote).isEmpty ? PetFuel() : PetFire.burning(PetFire.shared.fuel, .training)
+    }
+    var body: some View {
+        let room = height * 0.3
+        FireMark(fuel: Self.fuel(remote), dark: scheme == .dark, room: room)
+            .frame(width: height + room * 2, height: height + room * 2).padding(-room)
+            .accessibilityHidden(true)
+    }
 }

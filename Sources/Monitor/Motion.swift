@@ -7,6 +7,31 @@ let checkDetails = CommandLine.arguments.contains("--check-details")
 
 extension Animation {
     static var benchNavigation: Animation { .spring(response:0.29,dampingFraction:0.91) }
+    // For a quantity settling on its value: it carries a little past and comes back.
+    static var benchSettle: Animation { .spring(response:0.52,dampingFraction:0.8) }
+}
+
+// A quantity drawn as a length or an arc has some inertia: it starts from nothing when its page
+// comes up and settles on its value, and settles again when the value moves. A change too small to
+// see is taken at once, so a reading that twitches at every sample does not keep the window drawing.
+struct Settled<Content: View>: View {
+    let value: Double
+    var least = 0.012
+    @ViewBuilder let content: (Double) -> Content
+    @State private var shown = 0.0
+    @State private var began = false
+    @Environment(\.accessibilityReduceMotion) private var systemReduced
+
+    var body: some View {
+        let reduced = systemReduced || checkReducedMotion
+        content(reduced ? value : shown).task(id: value) {
+            guard !reduced else { return }
+            if began && abs(value - shown) < least { shown = value; return }
+            let first = !began
+            began = true
+            withAnimation(first ? .benchSettle.delay(0.12) : .benchSettle) { shown = value }
+        }
+    }
 }
 
 // Only explicit navigation changes replay the entrance, never a sampling tick.

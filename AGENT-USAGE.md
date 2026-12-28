@@ -68,7 +68,7 @@ Use `./monitorctl finish ID EXIT_CODE` for an active run with a known exit
 code. Zero reports completion and nonzero reports failure. Preserve the
 original status before running other commands. A lost SSH connection is
 not an experiment exit code. Use report with the cancelled state for
-deliberate cancellation. Bench stores the reported result and can notify
+deliberate cancellation. Simmer stores the reported result and can notify
 the user when enabled.
 
 Use one writer per run. Refresh reports periodically. To control a local
@@ -113,12 +113,20 @@ nothing and writes nothing to a remote machine.
 - The line is ordered by priority, then by who registered first. Changing a
   plan keeps its place.
 - `capacity` reads each machine once over SSH and prints one board. With no
-  alias it reads the machines connected in Bench and the ones a tracked run
+  alias it reads the machines connected in Simmer and the ones a tracked run
   is on. Name an alias to read another host the user authorized.
   `machines[].gpus[]` has freeMiB and idle for every GPU. `occupants` are
   the processes that hold GPU memory, with the tracked run and its expected
-  finish where Bench knows them. A machine that could not be read has an
+  finish where Simmer knows them. A machine that could not be read has an
   error and no GPUs. Nothing is assumed about it.
+- On a PC that runs Linux inside Windows, Linux does not report GPU memory
+  per process. The memory is counted on the Windows side under the process
+  that is the whole Linux machine, and the board takes the tracked runs in
+  Linux to be what it is for. Such an occupant has `assumed` true: the
+  figure was not measured for that run. Windows' own figures for desktop
+  processes do not add up to what the card has in use, so of the Windows
+  processes only those working the GPU are listed. `freeMiB` always comes
+  from the card itself.
 - `queue[]` has one entry per waiting run, first in line first. `fits` is
   the host and GPUs it would take if it started now, after the runs ahead
   of it were given theirs. Two waiting runs are never shown the same room.
@@ -159,7 +167,7 @@ runs before registering the same PID. Supply an absolute file or directory path.
 the parsed metrics on this Mac. Do not supply raw credentials or checkpoints.
 
 W&B Cloud is configured in Experiments. The runs command groups identical
-W&B paths. Use the returned Bench ID for training. Cached cloud data can
+W&B paths. Use the returned Simmer ID for training. Cached cloud data can
 be a summary or a saved training history with parameters and numeric metrics. CLI reads do not trigger cloud requests.
 Never include API keys in CLI arguments, notes or logs.
 
@@ -191,7 +199,7 @@ Never pass remote PIDs to local report --pid, pause or resume.
 Use `./monitorctl track-remote ID SSH_ALIAS PID` to create a local tracking
 record for a visible remote job. The dashboard matches the boot identifier,
 process start time and PID against the latest sample from that host, which
-Bench reads while it is connected in the app.
+Simmer reads while it is connected in the app.
 The runs CLI reads saved metadata only. Use remote to check live status.
 Update progress or terminal state with report and the same ID without --pid.
 Tracking does not change the remote job.

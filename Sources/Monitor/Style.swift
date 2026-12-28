@@ -201,8 +201,8 @@ struct TaskBadge: View {
     // words, and the pointer gets a sentence on what it means.
     private static let plain: [String:(String,String)] = [
         "running": ("Running","Its process is running."),
-        "reported": ("Self-reported","The run reports its own progress. Bench cannot see its process."),
-        "unverified": ("Unconfirmed","Bench cannot see this run's process right now. That does not mean it ended."),
+        "reported": ("Self-reported","The run reports its own progress. Simmer cannot see its process."),
+        "unverified": ("Unconfirmed","Simmer cannot see this run's process right now. That does not mean it ended."),
         "stale": ("Gone quiet","The run has not reported for over an hour."),
         "ended": ("Exited","The process is gone. Whether it succeeded was not reported."),
         "queued": ("Queued","Waiting for its turn."),
@@ -228,6 +228,9 @@ struct TaskBadge: View {
 // darkest, the bar with the page's title the lightest, the page between them, and a sheet lies on
 // the page with an edge and the faintest shadow. The fire's color appears once, on the symbol of
 // the place one is in, so that what is on the page stays the thing to read.
+// The corner of a sheet, and of anything drawn to sit on one.
+let BenchRadius: CGFloat = 10
+
 struct Hearth {
     let paper: Color    // the page, behind its sheets
     let sheet: Color    // a card
@@ -240,13 +243,14 @@ struct Hearth {
     let shade: Color    // what a sheet casts on the page
     init(_ scheme:ColorScheme) {
         let dark = scheme == .dark
-        paper = BenchPalette.raw(dark ? "131312" : "F0EFEB")
-        sheet = BenchPalette.raw(dark ? "222221" : "FFFFFF")
-        side = BenchPalette.raw(dark ? "0C0C0B" : "E4E2DC")
-        head = BenchPalette.raw(dark ? "1A1A19" : "FBFBFA")
+        // Cool and neutral, so that the only color on a page is the color of a load.
+        paper = BenchPalette.raw(dark ? "111113" : "F4F4F6")
+        sheet = BenchPalette.raw(dark ? "1C1C1F" : "FFFFFF")
+        side = BenchPalette.raw(dark ? "0A0A0C" : "EAEAED")
+        head = BenchPalette.raw(dark ? "17171A" : "FBFBFC")
         hair = dark ? Color.white.opacity(0.09) : Color.black.opacity(0.1)
         line = dark ? Color.white.opacity(0.11) : Color.black.opacity(0.14)
-        gold = BenchPalette.raw(dark ? "F0B54A" : "C9731A")
+        gold = BenchPalette.raw(dark ? "FFFFFF" : "1C1C1E")
         pick = dark ? Color.white.opacity(0.09) : Color.black.opacity(0.075)
         shade = Color.black.opacity(dark ? 0.3 : 0.06)
     }
@@ -264,11 +268,11 @@ private struct BenchSurface: ViewModifier {
     @Environment(\.colorScheme) private var scheme
     func body(content: Content) -> some View {
         let look = Hearth(scheme)
-        let shape = RoundedRectangle(cornerRadius:14,style:.continuous)
+        let shape = RoundedRectangle(cornerRadius:BenchRadius,style:.continuous)
+        // A sheet is told from the page by its ground and a hairline. It casts no shadow.
         content.background(look.sheet)
             .clipShape(shape)
             .overlay(shape.strokeBorder(look.hair,lineWidth:1).allowsHitTesting(false))
-            .shadow(color:look.shade,radius:2.5,y:1)
     }
 }
 

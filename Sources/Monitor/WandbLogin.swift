@@ -47,7 +47,7 @@ enum WandbLogin {
             return
         }
         waiting = true
-        message = browser ? "Watching for a local W&B CLI login for five minutes. Web sign-in alone does not connect Bench." : "Checking this Mac for a W&B login…"
+        message = browser ? "Watching for a local W&B CLI login for five minutes. Web sign-in alone does not connect Simmer." : "Checking this Mac for a W&B login…"
         loginTask = Task {
             for attempt in 0..<(browser ? 150 : 1) {
                 if attempt > 0 {

@@ -9,7 +9,7 @@ public struct DeviceReading: Equatable {
     public let gpu: Double?
     public let vram: Double?
 
-    init(time:Double,memory:Double?,cpu:Double?,gpu:Double?,vram:Double?) {
+    public init(time:Double,memory:Double?,cpu:Double?,gpu:Double?,vram:Double?) {
         self.time = time
         self.memory = memory
         self.cpu = cpu

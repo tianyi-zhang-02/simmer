@@ -156,7 +156,7 @@ struct PetView: View {
                 }
             }.frame(width: PetArt.size.width, height: PetArt.size.height)
                 .background(WidgetTarget(action: tap)).contentShape(Rectangle())
-                .accessibilityElement().accessibilityLabel("Bench pet").accessibilityValue(heard)
+                .accessibilityElement().accessibilityLabel("Simmer pet").accessibilityValue(heard)
                 .accessibilityAddTraits(.isButton)
             // The caption under it opens into the details in place, so nothing jumps.
             ZStack(alignment: .top) {

@@ -189,7 +189,7 @@ do {
         var seen = Set<String>()
         hosts = hosts.filter { seen.insert($0).inserted }
         guard !hosts.isEmpty, hosts.count <= 16, hosts.allSatisfy(known.contains) else {
-            throw ResourceError(hosts.isEmpty ? "No machine to read. Name an SSH alias, or connect one in Bench." : "Unknown host, or more than 16. See monitorctl hosts.")
+            throw ResourceError(hosts.isEmpty ? "No machine to read. Name an SSH alias, or connect one in Simmer." : "Unknown host, or more than 16. See monitorctl hosts.")
         }
         var readings = [Capacity.Reading?](repeating: nil, count: hosts.count)
         let lock = NSLock()

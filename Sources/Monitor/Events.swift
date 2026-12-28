@@ -28,7 +28,7 @@ final class Events: ObservableObject {
               Date().timeIntervalSince(sent[key] ?? .distantPast) >= 120 else { return }
         sent[key] = Date()
         let content = UNMutableNotificationContent()
-        content.title = "Bench · " + name
+        content.title = "Simmer · " + name
         content.body = text
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier:UUID().uuidString,content:content,trigger:nil))
     }

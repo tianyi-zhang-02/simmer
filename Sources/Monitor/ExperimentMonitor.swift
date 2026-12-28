@@ -34,7 +34,7 @@ final class ExperimentMonitor {
             guard UserDefaults.standard.bool(forKey:"notifications") else { return }
             let message = UNMutableNotificationContent()
             message.sound = .default
-            message.title = "Bench · " + (run.remoteHost ?? "This Mac")
+            message.title = "Simmer · " + (run.remoteHost ?? "This Mac")
             message.body = body
             message.userInfo = ["experiment":run.historyKey]
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier:"experiment."+run.historyKey,content:message,trigger:nil)) { error in

@@ -229,7 +229,7 @@ import WidgetCore
         }
         let message = UNMutableNotificationContent()
         message.sound = .default
-        message.title = "Bench · " + (run.remoteHost ?? "This Mac")
+        message.title = "Simmer · " + (run.remoteHost ?? "This Mac")
         message.body = run.name + " · " + text
         message.userInfo = ["experiment":run.historyKey]
         return message

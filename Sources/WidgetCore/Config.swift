@@ -19,7 +19,7 @@ public enum Metric: String, Codable {
 }
 
 public struct Config: Codable, Equatable {
-    public var title = "Bench"
+    public var title = "Simmer"
     public var theme = Theme.system
     public var scale = 1.0
     public var refreshSeconds = 2

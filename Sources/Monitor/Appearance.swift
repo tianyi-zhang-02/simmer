@@ -99,7 +99,7 @@ struct AppearanceSheet: View {
                 BenchMenu(title:"Keep remote history",value:period(days),symbol:"clock",width:166,
                           items:options.map(period)) { days = options[$0] }
             }
-            Text(days == 0 ? "Keep readings in memory only until Bench quits." :
+            Text(days == 0 ? "Keep readings in memory only until Simmer quits." :
                     "Save CPU, memory, GPU and VRAM on this Mac for all SSH hosts.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
         }
@@ -135,7 +135,7 @@ struct AppearanceSheet: View {
             colorRow("This Mac",1)
             colorRow("Remote",2)
         }
-        Text(valid ? "Bench adjusts contrast for light and dark surfaces." : "Enter six hexadecimal digits for each color.").font(.callout).foregroundStyle(.secondary)
+        Text(valid ? "Simmer adjusts contrast for light and dark surfaces." : "Enter six hexadecimal digits for each color.").font(.callout).foregroundStyle(.secondary)
         Divider()
         HStack {
             Text("Task states").font(.headline)

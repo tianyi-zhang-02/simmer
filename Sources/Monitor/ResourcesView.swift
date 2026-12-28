@@ -346,7 +346,7 @@ struct ResourcesView: View {
         }.sheet(isPresented: $editing) {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Track a running process").font(.title3.weight(.semibold))
-                Text("Pick the process of your run. Bench follows it, estimates when it will finish and tells you when it ends.")
+                Text("Pick the process of your run. Simmer follows it, estimates when it will finish and tells you when it ends.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 // What is running on this Mac, the likely ones first, so nobody has to go and look
                 // a process number up.
@@ -523,7 +523,7 @@ struct ResourcesView: View {
             }
             // A run that has not started has no curves or history yet, and Bench does not start it.
             if run.state == "queued" {
-                Text("Bench starts nothing. Whoever registered this run starts it when there is room, and can change or withdraw it until then.")
+                Text("Simmer starts nothing. Whoever registered this run starts it when there is room, and can change or withdraw it until then.")
                     .font(.caption).foregroundStyle(.secondary)
             } else { HStack(spacing:8) {
                 Button("Training curves") { model.curvesRun = run }
@@ -639,14 +639,14 @@ struct ResourcesView: View {
                     Button("Open Drive") { NSWorkspace.shared.open(disk.url) }
                 }
             }
-            StorageStrip(title:"In the folders Bench watches · all drives",parts:storageParts)
-                .help("Model caches, the output folders of tracked runs and the folders you added. Bench only reads them.")
+            StorageStrip(title:"In the folders Simmer watches · all drives",parts:storageParts)
+                .help("Model caches, the output folders of tracked runs and the folders you added. Simmer only reads them.")
             HStack {
                 ResourceSearch(prompt:"Filter folders or files",query:$filter)
                 let sorts = ["Largest","Oldest change","Weights"]
                 BenchMenu(title:"Order",value:sorts[storageOrder],symbol:"arrow.up.arrow.down",width:150,items:sorts) { storageOrder = $0 }
                 Toggle("Old and large (\(candidates.count))", isOn: $review).toggleStyle(.button).buttonStyle(BenchButton(primary:review))
-                    .help("Only folders of 1 GB or more that have not changed for 30 days. Bench never deletes anything.")
+                    .help("Only folders of 1 GB or more that have not changed for 30 days. Simmer never deletes anything.")
                 let folders: [(String,() -> Void)] = inventory.roots.flatMap { path -> [(String,() -> Void)] in
                     var list: [(String,() -> Void)] = [("Open " + path,{ NSWorkspace.shared.open(URL(fileURLWithPath: path)) })]
                     if settings.folders.contains(path) {
@@ -757,7 +757,7 @@ struct ResourcesView: View {
                         if !item.runs.isEmpty { Text("· runs: " + item.runs.joined(separator:", ")).lineLimit(1).truncationMode(.tail) }
                     }.font(.callout)
                     if let reason = item.reason {
-                        Text(reason + ". Bench never deletes anything. Reveal it and decide in Finder.").font(.callout).foregroundStyle(.orange)
+                        Text(reason + ". Simmer never deletes anything. Reveal it and decide in Finder.").font(.callout).foregroundStyle(.orange)
                     } else if item.protected {
                         Text("In use: a run that is still going writes here, or several models share it. It is never listed under Old and large.")
                             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)

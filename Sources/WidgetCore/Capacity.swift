@@ -54,6 +54,7 @@ public struct Capacity: Codable {
         public var runName: String?
         public var finish: Date?      // that run's expected finish. An estimate, not an ending
         public var margin: Double?
+        public var assumed: Bool?     // the run is taken to be what this memory is for. It was not measured
     }
     public struct Machine: Codable, Equatable {
         public let host: String
@@ -124,12 +125,33 @@ public struct Capacity: Codable {
             let live = runs.filter { ($0.state == "running" || $0.state == "paused") && $0.remoteHost == reading.host }
             let jobs = snapshot.jobs + (snapshot.windows?.jobs ?? [])
             var occupants = [Occupant]()
+            var linux: Int?     // where the Linux inside a Windows PC is listed
             for job in jobs {
                 let run = live.first { $0.remotePID == job.pid && $0.remoteIdentity == job.identity }
-                guard let held = job.gpuMiB, held >= floor || (run != nil && held > 0) else { continue }
+                guard let held = job.gpuMiB, held > 0 else { continue }
+                // Windows also counts memory for the desktop's own processes, and those figures do
+                // not add up to what the card has in use. Of its processes, only one that is working
+                // the GPU, or is the Linux machine, is listed.
+                let whole = job.windows && ["vmwp", "vmmem"].contains { job.name.lowercased().hasPrefix($0) }
+                let working = !job.windows || whole || (job.gpuPercent ?? 0) >= 1
+                guard run != nil || (held >= floor && working) else { continue }
+                if whole && run == nil { linux = occupants.count }
                 let forecast = run.flatMap { forecasts[$0.id] }
                 occupants.append(Occupant(pid: job.pid, name: job.name, gpuMiB: held, run: run?.id, runName: run?.name,
                                           finish: forecast?.finish, margin: forecast?.margin))
+            }
+            // Linux inside Windows does not say how much GPU memory each of its processes holds. It
+            // is counted on the Windows side, under the process that is the whole Linux machine. The
+            // tracked runs in there are what that memory is for, and it comes back when the last ends.
+            let inside = live.filter { run in
+                !occupants.contains { $0.run == run.id } && snapshot.jobs.contains { $0.pid == run.remotePID && $0.identity == run.remoteIdentity }
+            }
+            if let linux, let last = inside.max(by: { (forecasts[$0.id]?.finish ?? .distantFuture) < (forecasts[$1.id]?.finish ?? .distantFuture) }) {
+                occupants[linux].run = last.id
+                occupants[linux].runName = inside.count == 1 ? last.name : "\(last.name) and \(inside.count - 1) more"
+                occupants[linux].finish = forecasts[last.id]?.finish
+                occupants[linux].margin = forecasts[last.id]?.margin
+                occupants[linux].assumed = true
             }
             occupants.sort { $0.gpuMiB != $1.gpuMiB ? $0.gpuMiB > $1.gpuMiB : $0.pid < $1.pid }
             machines.append(Machine(host: reading.host, sampled: Date(timeIntervalSince1970: snapshot.timestamp), error: nil, gpus: gpus,
@@ -235,7 +257,7 @@ public struct Capacity: Codable {
                                      "Behind \(other.name) in line", behind: other))
             } else {
                 let untracked = readable.flatMap(\.occupants).filter { $0.run == nil }.count
-                let why = untracked > 0 ? " \(untracked) process\(untracked == 1 ? "" : "es") Bench does not track hold\(untracked == 1 ? "s" : "") GPU memory there."
+                let why = untracked > 0 ? " \(untracked) process\(untracked == 1 ? "" : "es") Simmer does not track hold\(untracked == 1 ? "s" : "") GPU memory there."
                     : " Nothing there has an expected finish."
                 entries.append(entry("No room on \(names(readable)) now." + why, "No room on \(names(readable))"))
             }

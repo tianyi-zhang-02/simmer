@@ -12,7 +12,7 @@ extension Delegate: UNUserNotificationCenterDelegate, NSWindowDelegate {
         model.toggle = { [weak self] in self?.toggleNotifications() }
         model.edit = { [weak self] in self?.edit() }
         model.saveAppearance = { [weak self] original,edited in
-            guard let self else { throw ResourceError("Bench is closing.") }
+            guard let self else { throw ResourceError("Simmer is closing.") }
             let current = try Data(contentsOf:self.file)
             let latest = try Config.parse(current)
             guard original.theme == latest.theme, original.palette == latest.palette,
@@ -48,7 +48,7 @@ extension Delegate: UNUserNotificationCenterDelegate, NSWindowDelegate {
                                  styleMask: [.titled, .closable, .miniaturizable, .resizable],
                                  backing: .buffered, defer: false)
             panel.delegate = self
-            panel.title = "Bench"
+            panel.title = "Simmer"
             panel.titlebarAppearsTransparent = true
             panel.isReleasedWhenClosed = false
             panel.contentView = NSHostingView(rootView: Dashboard(model:model,remote:remote))
@@ -75,7 +75,7 @@ extension Delegate: UNUserNotificationCenterDelegate, NSWindowDelegate {
         if !CommandLine.arguments.contains("--check") { remote.localRuns(sample,save:config.historyHours > 0) }
         for issue in alerts {
             let content = UNMutableNotificationContent()
-            content.title = "Bench · " + issue.label
+            content.title = "Simmer · " + issue.label
             content.body = issue.advice
             let request = UNNotificationRequest(identifier: issue.rawValue, content: content, trigger: nil)
             UNUserNotificationCenter.current().add(request) { [weak self] error in
@@ -121,7 +121,7 @@ extension Delegate: UNUserNotificationCenterDelegate, NSWindowDelegate {
                 self.model.notifications = granted
                 UserDefaults.standard.set(granted, forKey: "notifications")
                 self.model.notice = error?.localizedDescription ?? (granted ? "" :
-                    "Allow Bench in System Settings → Notifications, then enable alerts here.")
+                    "Allow Simmer in System Settings → Notifications, then enable alerts here.")
             }
         }
     }

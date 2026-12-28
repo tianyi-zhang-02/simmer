@@ -2,7 +2,7 @@
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) first. It has the build commands,
 the layout, the conventions and the interface checks. To drive a running
-Bench from an agent, read [AGENT-USAGE.md](AGENT-USAGE.md).
+Simmer from an agent, read [AGENT-USAGE.md](AGENT-USAGE.md).
 
 - Build and test with `./build.sh test` and `./build.sh`. There is no
   Xcode project.

@@ -530,7 +530,7 @@ struct WandbSheet:View {
                     guard items.count == 1,let value = items.first else { return false }
                     return sync.acceptKey(value)
                 }
-                Text("Bench verifies the key with W&B and saves it in macOS Keychain. No clipboard monitoring.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                Text("Simmer verifies the key with W&B and saves it in macOS Keychain. No clipboard monitoring.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             }
             if sync.busy {
                 if let progress = sync.progress { ProgressView(value:progress) }
@@ -578,7 +578,7 @@ struct WandbLinkSheet:View {
         VStack(alignment:.leading,spacing:12) {
             Text("Link W&B run").font(.title2.bold())
             Text(run.name).lineLimit(1)
-            Text("Choose the same run in W&B. Bench keeps the process and its local log.").font(.callout).foregroundStyle(.secondary)
+            Text("Choose the same run in W&B. Simmer keeps the process and its local log.").font(.callout).foregroundStyle(.secondary)
             TextField("Search name or entity/project/run ID",text:$query).textFieldStyle(.roundedBorder)
             if !issue.isEmpty { Text(issue).foregroundStyle(.secondary) }
             List(rows.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) || $0.path.localizedCaseInsensitiveContains(query) },id:\.path) { row in

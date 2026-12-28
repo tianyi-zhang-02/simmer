@@ -1,6 +1,6 @@
-# Contributing to Bench
+# Contributing to Simmer
 
-Bench is a SwiftUI and AppKit app built directly with `swiftc`. There is
+Simmer is a SwiftUI and AppKit app built directly with `swiftc`. There is
 no Xcode project and no package manager.
 
 ## Build and test
@@ -44,7 +44,7 @@ instance. Quit it first, after checking that no transfer is active.
   `Motion.swift` (`checkReducedMotion`, `checkDetails`, `.benchNavigation`).
 - `docs` is the website served by GitHub Pages.
 
-Some internal names predate the name Bench: the executable is `Monitor`,
+Some internal names predate the name Simmer: the executable is `Monitor`,
 the bundle identifier is `local.widgetframework.monitor` and data lives in
 `~/Library/Application Support/WidgetFramework`. Renaming them would cut
 existing installs off from their history, so leave them unless the change
@@ -64,6 +64,17 @@ comes with a migration.
   wider margin to leave a color than to enter it, a settling time and a
   least time between changes. Change a threshold there and in its tests
   together. `Monitor/PetArt.swift` only draws what it is told to burn.
+- The app is called Simmer wherever a person reads its name: the window,
+  the menu bar, notifications, the widget, the documents and the site. What
+  holds saved things keeps the names it had when the app was called Bench:
+  `Bench.app`, the `WidgetFramework` data folder, the `Bench/Models` folders
+  on drives, the keychain item, the bundle identifier and the types named
+  `Bench…`. Renaming one of those moves or loses something a user saved.
+- The mark is the fire alone, drawn by `Monitor/Mark.swift` with the pet's
+  own code, in the color the pet burns. Only the icon file has a tile under
+  it, a light one. There is no dark tile anywhere. The name beside it is
+  `Wordmark` in the same file: rounded and heavy, with a small flame for
+  the dot of its i, in the same color as the fire.
 - Nothing depends on which machine is selected except what is on screen.
   `Connections.fetch(_:)` reads any connected machine and does the same
   with every reading: confirms the runs on it, raises its alerts, keeps its
@@ -71,9 +82,16 @@ comes with a migration.
   `snapshot`, whenever the question is about a run or a machine and not
   about the selected page. A failed reading is never evidence that a run
   ended. `Remote.pause(afterFailures:)` spaces out a machine that does not
-  answer. Overview lists machines one to a line (`Monitor/Machines.swift`),
-  so three and fifteen look the same.
-- Bench is a noticeboard for the runs that wait, not a scheduler. It starts
+  answer. Overview shows machines as cards in a grid (`Monitor/Machines.swift`),
+  so three and fifteen look the same, or as rows on one sheet with their
+  bars in one column. `--check-rows` shows the rows. A machine is words in
+  a strict order and two quantities, as segments or as bars. Do not add a
+  chart, a gauge or a row of small print to it. A PC with two systems on it
+  is one machine. Which system is shown is chosen on that machine's page,
+  never in the window's title bar.
+- A host that turns up in `~/.ssh/config` is offered, never read: see
+  `Connections.lookForMachines`. `--check-found` shows the offer.
+- Simmer is a noticeboard for the runs that wait, not a scheduler. It starts
   nothing and writes nothing to a remote machine. `WidgetCore/Capacity.swift`
   holds the plan a waiting run carries and the board: what each GPU has
   free, and for each waiting run in order, the room it would take now or
@@ -90,12 +108,17 @@ comes with a migration.
   a margin under a quarter of the time left. `Resources/training_log.py`
   supplies the budget, the epoch of each point and the age of the log.
   Backtest a change to the estimate against recorded runs before trusting it.
-- A reading that follows the sampler changes at once. Do not roll its digits
-  or ease its bar. A numeric text transition redraws the whole window for
-  most of a second, and three such readings refreshed every two seconds cost
-  about fifty times what the same page costs without them. Animation is for
-  what the user does: a page change, a row that opens, a hover. `rolling` in
+- The digits of a reading that follows the sampler change at once. Do not
+  roll them. A numeric text transition redraws the whole window for most of
+  a second, and three such readings refreshed every two seconds cost about
+  fifty times what the same page costs without them. `rolling` in
   `Motion.swift` is for values that change about once a minute.
+- A length or an arc has inertia: wrap it in `Settled` (`Motion.swift`). It
+  starts from nothing when its page comes up, settles on its value with a
+  spring, and settles again when the value moves. It takes a change too
+  small to see at once, so a reading that twitches at every sample does not
+  keep the window drawing. Its cost on a busy page has not been measured
+  yet. Measure it before putting it on anything that moves at every sample.
 - Use the app's own controls where the system's would bring its blue:
   `BenchMenu` for a menu, `BenchSegments` for a short choice, `BenchSwitch`
   for a switch, `PageTabs` for the parts of a page, `RowButton` for a line
@@ -103,16 +126,24 @@ comes with a migration.
 - A page has one main action beside its title, or none. Under the title is
   one row: what narrows the page on the left, lesser actions on the right.
   What is about one machine goes on that machine's page, not in the sidebar.
-- Both appearances are flat and nearly neutral, with no outlines drawn in
-  ink and no hard shadows, and every part of the window is told from the
-  next by its ground: the sidebar is the darkest, the bar with the page's
-  title the lightest with a line under it, the page between them, and a
-  sheet lies on the page with a hairline edge and the faintest shadow.
-  Inside a sheet, `SheetRule` sets its heading off from what is under it,
-  and a list has a row that names its columns. Nothing on a page should
-  read as the first line of the thing below it. The fire's color appears
-  once, on the symbol of the selected place in the sidebar. Green, amber
-  and red are for states.
+- One typeface: the system's, at a few sizes. Only the name beside the
+  fire is rounded. Figures are semibold with fixed-width digits. Do not
+  bring in a rounded, a serif or a monospaced face for part of a page.
+- Both appearances are flat, cool and neutral (`Hearth` in
+  `Monitor/Style.swift`), with no outlines drawn in ink and no shadows at
+  all, and every part of the window is told from the next by its ground:
+  the sidebar is the darkest, the bar with the page's title the lightest
+  with a line under it, the page between them, and a sheet lies on the page
+  with a hairline edge. Corners are `BenchRadius`. Inside a sheet,
+  `SheetRule` sets its heading off from what is under it, and a list has a
+  row that names its columns. Nothing on a page should read as the first
+  line of the thing below it.
+- Color is the color of a load. `MachineFires` (`Monitor/Machines.swift`)
+  keeps a fire for every machine, chosen by the same `FlameChooser` as the
+  pet's so that it does not flap, and a reading, a run's bar and the ring
+  are drawn in `FlameFuel.mark`. Do not give a page a fixed accent. Green,
+  orange and red are for states, and a state that wants attention carries a
+  sign as well, since orange sits close to amber.
 - What a page shows has to be understood without the manual. Name a
   control by what it does ("Find runs automatically"), give a column a
   heading, and leave a status out while it has nothing to say.
@@ -188,7 +219,9 @@ model's details in the Library. `--check-track` captures the two lists a
 thing is picked from: the hosts offered by Add Remote, to
 `.build/add-remote.png`, and the processes offered by Track a process, to
 `.build/track.png`. `--check-queue` opens a waiting run's line in
-Experiments, to `.build/queue.png`.
+Experiments, to `.build/queue.png`. `--check-machine` shows a connected
+machine's own page, to `.build/machine.png`. A capture never reads a
+machine: `Connections.fetch` returns at once under `--check-demo`.
 `--check-appearance` captures the Settings sheet, on its Display pane when
 `--check-display` is added. `--check-pet` draws every mood of the pet, and a few
 moments of one flame, to `.build/pet-light.png` and `.build/pet-dark.png`.

@@ -665,6 +665,19 @@ do {
     precondition(entry("bare").fits?.host == "spare" && entry("bare").plan.vramMiB == nil)
     let json = String(decoding:try JSONEncoder().encode(board),as:UTF8.self)
     precondition(json.contains("\"queue\"") && json.contains("\"freeMiB\""))
+    // A PC that runs Linux inside Windows: the run is a Linux process with no GPU memory of its
+    // own to show, the memory is under the Windows process that is the Linux machine, and the
+    // desktop's own figures do not add up and are left out.
+    let pc = try JSONDecoder().decode(RemoteSnapshot.self,from:Data(#"{"host":"h","cpu":10,"ram":32000000000,"ramUsed":8000000000,"disk":900000000000,"diskFree":400000000000,"hardware":{"system":"WSL2","kernel":"k"},"gpus":[{"name":"RTX 4090","utilization":99,"used":16820,"total":24564,"temperature":70}],"jobs":[{"identity":"boot-7","pid":300,"name":"python","memory":1,"elapsed":100}],"windows":{"host":"PC","drive":"C:","cpu":14,"ram":64000000000,"ramUsed":20000000000,"disk":1,"diskFree":1,"threads":32,"jobs":[{"identity":"windows:1","pid":900,"name":"vmwp","memory":1,"gpuMiB":14000,"elapsed":10,"gpuPercent":60},{"identity":"windows:2","pid":901,"name":"NVIDIA Overlay","memory":1,"gpuMiB":17832,"elapsed":10,"gpuPercent":0},{"identity":"windows:3","pid":902,"name":"game","memory":1,"gpuMiB":900,"elapsed":10,"gpuPercent":30}]},"timestamp":1800000000}"#.utf8))
+    var inside = Experiment(id:"inside",name:"Tuning in Linux",state:"running",updated:now)
+    inside.remoteHost = "pc"; inside.remotePID = 300; inside.remoteIdentity = "boot-7"
+    board = Capacity.board([Capacity.Reading(host:"pc",snapshot:pc)],runs:[inside,waiting("next","pc",20000)],forecasts:["inside":ends],now:now)
+    precondition(board.machines[0].occupants.map(\.name) == ["vmwp","game"] && board.machines[0].gpus[0].freeMiB == 7744)
+    precondition(board.machines[0].occupants[0].run == "inside" && board.machines[0].occupants[0].assumed == true)
+    precondition(entry("next").fits == nil && entry("next").waitsFor == "inside" && entry("next").expected == ends.finish)
+    // Untracked, the same memory is nobody's that Bench knows, and nothing is promised.
+    board = Capacity.board([Capacity.Reading(host:"pc",snapshot:pc)],runs:[waiting("next","pc",20000)],now:now)
+    precondition(board.machines[0].occupants[0].run == nil && entry("next").waitsFor == nil && entry("next").line.contains("2 processes Simmer does not track"))
     // A machine that does not answer is asked less and less often, and never given up on.
     precondition([0,1,2,3,4,9,-1].map { Remote.pause(afterFailures:$0) } == [60,120,240,480,600,600,60])
     print("Run plans, queue order and the capacity board passed")

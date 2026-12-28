@@ -45,10 +45,17 @@ enum Demo {
     static func readings(now: Date = Date()) -> [String: RemoteSnapshot] {
         let at = Int(now.timeIntervalSince1970)
         let box: RemoteSnapshot = decode("""
-        {"host":"gpu-box","cpu":41,"ram":68719476736,"ramUsed":23622320128,"disk":2000000000000,"diskFree":812000000000,
-         "hardware":{"system":"Linux","kernel":"6.8.0","processor":"AMD Ryzen 9 7950X","threads":32},
-         "gpus":[{"name":"RTX 4090","utilization":93,"used":17920,"total":24564,"temperature":71}],
-         "jobs":[{"identity":"demo-1","pid":28114,"name":"python3.12","memory":9420000000,"gpuMiB":17240,"elapsed":7800}],
+        {"host":"gpu-box","cpu":41,"ram":34359738368,"ramUsed":11811160064,"disk":2000000000000,"diskFree":812000000000,
+         "hardware":{"system":"WSL2","kernel":"6.6.87-microsoft-standard-WSL2","processor":"AMD Ryzen 9 7950X","threads":32},
+         "windows":{"host":"GPU-BOX","drive":"C:","gpuName":"NVIDIA GeForce RTX 4090","cpu":17,"ram":68719476736,"ramUsed":39728447488,
+                    "disk":2000000000000,"diskFree":812000000000,"threads":32,"jobs":[
+            {"identity":"windows:133800000000000001","pid":4812,"name":"vmwp","memory":21474836480,"elapsed":86400,"cpu":9.5,"gpuMiB":17240,"dedicated":18077450240,"localBytes":0,"gpuPercent":92,"engine":"3D"},
+            {"identity":"windows:133800000000000002","pid":1320,"name":"dwm","memory":188743680,"elapsed":86400,"cpu":0.6,"gpuMiB":412,"dedicated":432013312,"localBytes":0,"gpuPercent":0},
+            {"identity":"windows:133800000000000003","pid":9044,"name":"explorer","memory":241172480,"elapsed":86000,"cpu":0.2},
+            {"identity":"windows:133800000000000004","pid":7716,"name":"WindowsTerminal","memory":152043520,"elapsed":40000,"cpu":0.1,"gpuMiB":96,"dedicated":100663296,"localBytes":0,"gpuPercent":0}]},
+         "gpus":[{"name":"NVIDIA GeForce RTX 4090","utilization":93,"used":17920,"total":24564,"temperature":71}],
+         "jobs":[{"identity":"demo-1","pid":28114,"name":"python3.12","memory":9420000000,"elapsed":7800},
+                 {"identity":"demo-2","pid":28190,"name":"tensorboard","memory":742000000,"elapsed":7700}],
          "timestamp":\(at)}
         """)
         let lab: RemoteSnapshot = decode("""
@@ -60,6 +67,21 @@ enum Demo {
          "timestamp":\(at)}
         """)
         return ["gpu-box": box, "lab-a6000": lab]
+    }
+    // An hour of a made-up machine's load, for its card and for the chart on its own page.
+    static func remoteHistory(_ host: String = "gpu-box", now: Date = Date()) -> [DeviceReading] {
+        let end = now.timeIntervalSince1970
+        return (0...240).map { step in
+            let t = Double(step), wave = sin(t / 9) * 3 + sin(t / 31) * 4
+            // The pair of cards holds steady. Nobody here knows what is on them.
+            if host != "gpu-box" {
+                return DeviceReading(time: end - (240 - t) * 15, memory: 32 + sin(t / 44), cpu: 22 + wave * 0.5,
+                                     gpu: 86 + sin(t / 6) * 2.5 + sin(t / 23) * 2, vram: 78 + sin(t / 60))
+            }
+            let dip = (96...118).contains(step) ? -52.0 : 0     // an evaluation pass between epochs
+            return DeviceReading(time: end - (240 - t) * 15, memory: 56 + sin(t / 40) * 2.5, cpu: 17 + wave * 0.9 + (dip < 0 ? 22 : 0),
+                                 gpu: min(100, max(0, 91 + wave + dip)), vram: 73 + (dip < 0 ? -9 : 0) + sin(t / 50))
+        }
     }
     // The run that is going has a pace, so the page says when it ends and a run that waits for it can be told.
     static func forecast(_ run: Experiment, now: Date = Date()) -> Forecast? {

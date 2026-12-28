@@ -293,6 +293,21 @@ extension Delegate {
                         }
                     }
                 }
+            } else if index == 3 && CommandLine.arguments.contains("--check-machine") {
+                // A connected machine's own page: its readings, its history and its processes. The
+                // machine is put in front without being selected, which would write a setting.
+                let host = Demo.hosts[0]
+                self.remote.selected = host
+                self.model.page = 5
+                DispatchQueue.main.asyncAfter(deadline:.now()+1.3) {
+                    guard let view = self.dashboard?.contentView, let image = view.bitmapImageRepForCachingDisplay(in:view.bounds) else { exit(14) }
+                    view.cacheDisplay(in:view.bounds,to:image)
+                    try! image.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:".build/machine.png"))
+                    self.shareable("the machine page", image)
+                    print("Machine page",view.bounds.size)
+                    self.dashboard?.close()
+                    NSApp.terminate(nil)
+                }
             } else if index == 3 && CommandLine.arguments.contains("--check-queue") {
                 // A waiting run's line, opened: what it asks for and where it stands.
                 self.model.focusRun = Demo.runs.first { $0.state == "queued" }?.historyKey

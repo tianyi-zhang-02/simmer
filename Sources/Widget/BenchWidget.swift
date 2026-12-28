@@ -235,14 +235,14 @@ struct RunsView: View {
         VStack(spacing: 6) {
             Image(systemName: status == nil ? "flask" : "moon.zzz").font(.system(size: 26, weight: .regular))
                 .foregroundStyle(.secondary).widgetAccentable()
-            Text(status == nil ? "Waiting for Bench" : "No runs in progress").font(.system(size: 12, weight: .medium)).multilineTextAlignment(.center)
+            Text(status == nil ? "Waiting for Simmer" : "No runs in progress").font(.system(size: 12, weight: .medium)).multilineTextAlignment(.center)
             if let status, let last = status.last, let at = status.lastAt {
                 VStack(spacing: 1) {
                     Text(last).lineLimit(1).minimumScaleFactor(0.8)
                     Text(span(entry.date.timeIntervalSince(at)) + " ago")
                 }.font(.system(size: 11)).foregroundStyle(.secondary)
             } else if let status, status.stale(entry.date) {
-                Text("Last heard from Bench at " + clock(status.written, entry.date)).font(.system(size: 11)).foregroundStyle(.secondary)
+                Text("Last heard from Simmer at " + clock(status.written, entry.date)).font(.system(size: 11)).foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -273,7 +273,7 @@ struct RunsWidget: Widget {
             RunsWidgetView(entry: entry).containerBackground(.fill.tertiary, for: .widget)
         }
         .configurationDisplayName("Training runs")
-        .description("Time left for the runs Bench is tracking, and whether that is confirmed.")
+        .description("Time left for the runs Simmer is tracking, and whether that is confirmed.")
         .supportedFamilies([.systemSmall, .systemMedium])
     }
 }

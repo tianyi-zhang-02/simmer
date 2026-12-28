@@ -1,15 +1,22 @@
 import SwiftUI
 import WidgetCore
 
-// The first block of Overview: what is running, when the next run ends, and whether that is confirmed.
-// With nothing running it shrinks to one line and names the last run that ended. A run's line opens
+// The first block of Overview, drawn and not written: how many runs are going, how long until the
+// next one ends, how many wait, and under that a schedule with a lane for each machine. A bar opens
 // in place into what its estimate rests on, so checking one does not mean leaving the page.
 struct RunsPanel: View {
     @ObservedObject var model: MonitorModel
     @ObservedObject var remote: Connections
     @ObservedObject private var forecasts = RunForecasts.shared
     @ObservedObject private var fire = PetFire.shared
+    @ObservedObject private var fires = MachineFires.shared
     @Environment(\.benchPalette) private var palette
+    @Environment(\.colorScheme) private var scheme
+    // A run that is going has the color of its machine's load. Any other state keeps its own color.
+    private func color(_ row: RunForecasts.Row, _ now: Date) -> Color {
+        let tone = row.tone(now)
+        return tone == .live ? fires.fuel(row.run).mark(scheme) : tone.color(palette)
+    }
     @Environment(\.accessibilityReduceMotion) private var systemReduced
     @State private var opened: String?
 
@@ -20,137 +27,140 @@ struct RunsPanel: View {
         model.focusRun = run?.historyKey
     }
 
+    // One figure, large, with what it counts under it and something to see beside it.
+    private func figure<Mark: View>(_ value: String, _ caption: String, color: Color = .primary, @ViewBuilder mark: () -> Mark) -> some View {
+        HStack(spacing: 11) {
+            mark()
+            VStack(alignment: .leading, spacing: 0) {
+                // These change about once a minute at most, so their digits may roll.
+                Text(value).font(.system(size: 28, weight: .semibold)).monospacedDigit().foregroundStyle(color).lineLimit(1)
+                    .rolling(value)
+                Text(caption).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+            }
+        }.fixedSize()
+    }
+    // The next finish: a ring for how far that run has got, the time left, and the hour it ends.
+    @ViewBuilder private func next(_ rows: [RunForecasts.Row], _ now: Date) -> some View {
+        if let row = rows.first(where: { $0.forecast?.finish != nil }), let forecast = row.forecast, let finish = forecast.finish {
+            let left = finish.timeIntervalSince(now)
+            figure(left > 0 ? Forecast.span(left) : "late",
+                   !row.alive ? "not confirmed · was due " + RunForecasts.clock(finish, now)
+                        : left > 0 ? "to the next finish · " + RunForecasts.clock(finish, now) : "past its estimate of " + RunForecasts.clock(finish, now),
+                   color: row.alive ? .primary : .orange) {
+                ProgressRing(fraction: forecast.fraction, color: color(row, now))
+            }.help(row.run.name)
+        } else if let row = rows.first {
+            figure(row.run.progress.map { "\($0)%" } ?? "—", "no estimate yet") {
+                ProgressRing(fraction: Double(row.run.progress ?? 0) / 100, color: Color.secondary)
+            }.help(row.run.name)
+        }
+    }
+
     var body: some View {
         let now = Date()
         let rows = forecasts.rows(remote, now: now)
-        var headline = RunForecasts.headline(rows, now: now)
-        // The runs that wait for a machine are counted in the sentence, after the ones that are going.
-        let waiting = remote.board?.queue.count ?? 0
-        if waiting > 0 { headline.text += " · \(waiting) waiting" + (rows.isEmpty ? " for a machine" : "") }
-        return VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 10) {
+        let queue = remote.board?.queue ?? []
+        let plan = Schedule(rows: rows, queue: queue, now: now)
+        let mood = PetView.mood(rows, forecasts.finale, now: now)
+        let shown = opened ?? (checkDetails ? rows.first?.id : nil)
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 30) {
                 // The pet heads its own runs, in the mood it is in on the desktop.
-                Color.clear.frame(width: 23, height: 20).overlay(alignment: .bottom) {
-                    let mood = PetView.mood(rows, forecasts.finale, now: now)
-                    PetMark(mood: mood, level: PetView.level(rows, forecasts.finale, now: now), fuel: PetFire.burning(fire.fuel, mood)).offset(y: 3)
+                HStack(spacing: 12) {
+                    PetMark(mood: mood, level: PetView.level(rows, forecasts.finale, now: now), height: 44, fuel: PetFire.burning(fire.fuel, mood))
+                        .frame(width: 40, height: 44)
+                    if rows.isEmpty && queue.isEmpty {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("Nothing running").font(.system(size: 22, weight: .semibold))
+                            if let last = forecasts.latest(remote, now: now) {
+                                Text(last.text + " · " + Forecast.span(now.timeIntervalSince(last.at)) + " ago")
+                                    .font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                            } else {
+                                Text("Track a process, or let an agent report its run.").font(.callout).foregroundStyle(.secondary)
+                            }
+                        }
+                    } else {
+                        figure("\(rows.count)", rows.count == 1 ? "run going" : "runs going") { EmptyView() }
+                    }
                 }
-                Text(headline.text).font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(headline.warning ? Color.orange : Color.primary).lineLimit(1)
-                if rows.isEmpty, let last = forecasts.latest(remote, now: now) {
-                    Text(last.text + " · " + Forecast.span(now.timeIntervalSince(last.at)) + " ago")
-                        .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                next(rows, now)
+                if !queue.isEmpty {
+                    let fits = queue.filter { $0.fits != nil }.count
+                    figure("\(queue.count)", "waiting" + (fits > 0 ? " · \(fits) fit\(fits == 1 ? "s" : "") now" : "")) {
+                        // A waiting run is drawn as an outline everywhere.
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .stroke(Color.secondary.opacity(0.8), style: StrokeStyle(lineWidth: 1.3, dash: [4, 3])).frame(width: 30, height: 20)
+                    }.help("Runs an agent registered ahead of time. Simmer shows where there is room. Whoever registered a run starts it.")
                 }
                 Spacer(minLength: 8)
-                // Why the fire has the color it has, where there is room to say it.
-                if !rows.isEmpty, let reason = fire.reason {
-                    Text(reason).font(.callout).foregroundStyle(.secondary).lineLimit(1)
-                        .help("The pet's fire takes its color from the load of the machine under the nearest run")
+                VStack(alignment: .trailing, spacing: 4) {
+                    Button(rows.isEmpty && queue.isEmpty ? "Track a run…" : "All experiments") { open(nil) }.buttonStyle(BenchButton(quiet: true))
+                    // Why the fire has the color it has, where there is room to say it.
+                    if !rows.isEmpty, let reason = fire.reason {
+                        Text(reason).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            .help("The pet's fire takes its color from the load of the machine under the nearest run")
+                    }
                 }
-                Button(rows.isEmpty ? "Track a run…" : "All experiments") { open(nil) }.buttonStyle(BenchButton(quiet: true))
+            }.frame(minHeight: 50)
+            if !plan.bars.isEmpty {
+                SheetRule().padding(.top, 12).padding(.bottom, 8)
+                ScheduleView(plan: plan, now: now, selected: shown) { bar in
+                    withAnimation(systemReduced || checkReducedMotion ? nil : .benchNavigation) { opened = shown == bar.id ? nil : bar.id }
+                }.enter(model.presentation, after: 0.05, wipe: true)
             }
-            // The sentence is the heading. The runs under it are set off by a line.
-            if !rows.isEmpty { SheetRule().padding(.top, 3).padding(.bottom, 2) }
-            ForEach(rows.prefix(3)) { row in
-                RunRow(row: row, now: now, status: remote.status(row.run), fields: model.appearance.runLine, alerts: model.notifications,
-                       shown: opened == row.id || (checkDetails && opened == nil && row.id == rows.first?.id),
-                       toggle: {
-                           withAnimation(systemReduced || checkReducedMotion ? nil : .benchNavigation) { opened = opened == row.id ? nil : row.id }
-                       },
-                       open: { open(row.run) },
-                       curves: { model.curvesRun = row.run },
-                       history: row.run.cloud?.id == row.run.id ? nil : { model.historyRun = row.run })
+            // A waiting run with nowhere to go yet has no place on the schedule. It is named under it.
+            if !plan.unplaced.isEmpty {
+                HStack(spacing: 8) {
+                    ForEach(plan.unplaced.prefix(4), id: \.run) { entry in
+                        Button { opened = shown == entry.run ? nil : entry.run } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "hourglass").font(.caption)
+                                Text(entry.name).fontWeight(.medium).lineLimit(1)
+                                Text(entry.brief).foregroundStyle(.secondary).lineLimit(1)
+                            }.font(.callout).padding(.horizontal, 10).frame(height: 26)
+                                .background(Color.primary.opacity(0.055), in: Capsule())
+                        }.buttonStyle(.plain).help(entry.line)
+                    }
+                }.padding(.top, 8)
             }
-            if rows.count > 3 {
-                Text("\(rows.count - 3) more in Experiments").font(.callout).foregroundStyle(.secondary).padding(.leading, 33)
-            }
-            // The runs that wait for a machine, first in line first, each with where it stands.
-            if let queue = remote.board?.queue, !queue.isEmpty {
-                SheetRule().padding(.top, 5).padding(.bottom, 2)
-                Text("WAITING FOR A MACHINE").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    .padding(.leading, 35).frame(height: 22)
-                    .help("Runs an agent registered ahead of time. Bench shows where there is room. Whoever registered a run starts it.")
-                ForEach(queue.prefix(4), id: \.run) { entry in
-                    Button { open(remote.runs.first { $0.id == entry.run }) } label: {
-                        HStack(spacing: 12) {
-                            Text("\(entry.position)").font(.callout.weight(.medium)).monospacedDigit().foregroundStyle(.secondary).frame(width: 23)
-                            Text(entry.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
-                                .frame(width: 210, alignment: .leading).padding(.leading, -2)
-                            Text(entry.plan.line).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
-                            Spacer(minLength: 6)
-                            if entry.fits != nil { Circle().fill(Color.sage).frame(width: 7, height: 7) }
-                            Text(entry.brief).lineLimit(1).truncationMode(.middle)
-                                .foregroundStyle(entry.fits != nil ? Color.primary : Color.secondary).layoutPriority(1)
-                        }.padding(.trailing, 33).frame(height: 30).contentShape(Rectangle())
-                    }.buttonStyle(RowButton(reach: 5)).help(entry.line)
-                }
-                if queue.count > 4 {
-                    Text("\(queue.count - 4) more in Experiments").font(.callout).foregroundStyle(.secondary).padding(.leading, 33)
-                }
-            }
-        }.padding(.horizontal, 17).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading).benchSurface()
+            if let shown { detail(shown, rows, queue, now) }
+        }.padding(.horizontal, 17).padding(.vertical, 14).frame(maxWidth: .infinity, alignment: .leading).benchSurface()
     }
-}
 
-// One run: its line, and under it, when asked for, where it is between its start and its expected
-// finish and what that estimate is based on.
-private struct RunRow: View {
-    let row: RunForecasts.Row
-    let now: Date
-    let status: String
-    let fields: [RunField]
-    let alerts: Bool
-    let shown: Bool
-    let toggle: () -> Void
-    let open: () -> Void
-    let curves: () -> Void
-    let history: (() -> Void)?
-    @State private var hovered = false
-    @Environment(\.benchPalette) private var palette
-
-    var body: some View {
-        let tone = row.tone(now)
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 9) {
-                Button(action: toggle) {
-                    HStack(spacing: 12) {
-                        Circle().fill(tone.color(palette)).frame(width: 8, height: 8).frame(width: 23)
-                        Text(row.run.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
-                            .frame(width: 210, alignment: .leading).padding(.leading, -2)
-                        // Without an estimate, the progress the run reported is still shown.
-                        let reported: Double? = row.run.progress.map { Double($0) / 100 }
-                        StateBar(value: row.forecast?.fraction ?? reported ?? 0, tone: tone).frame(width: 130)
-                        Text(row.forecast?.line(now: now, alive: row.alive, fields: fields, compact: true)
-                             ?? (row.run.progress.map { "\($0)% · " } ?? "") + "no estimate yet")
-                            .monospacedDigit().lineLimit(1)
-                            .foregroundStyle(tone == .waiting ? Color.secondary : tone == .unconfirmed ? Color.orange : Color.primary)
-                        Spacer(minLength: 6)
-                        // A healthy run needs no label. The badge appears when something is off.
-                        if tone != .live { TaskBadge(state: status) }
-                        Image(systemName: "chevron.down").rotationEffect(.degrees(shown ? 180 : 0))
-                            .foregroundStyle(hovered || shown ? .secondary : .tertiary).font(.caption)
-                    }.frame(height: 30).contentShape(Rectangle())
-                }.buttonStyle(RowButton(reach: 5)).help(shown ? "Hide the details" : "Show what this estimate rests on")
-                    .accessibilityValue(shown ? "Details shown" : "Details hidden")
-                // The way to the run's own page shows up with the pointer, and stays while the row is open.
-                Button(action: open) {
-                    Image(systemName: "arrow.up.forward").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                        .frame(width: 24, height: 30).contentShape(Rectangle())
-                }.buttonStyle(RowButton(reach: 2)).help("Open " + row.run.name).accessibilityLabel("Open " + row.run.name)
-                    .opacity(hovered || shown ? 1 : 0)
-            }
-            if shown {
-                VStack(alignment: .leading, spacing: 11) {
-                    RunDetails(run: row.run, forecast: row.forecast, alive: row.alive, now: now, alerts: alerts, color: tone.color(palette))
-                    // What one most often wants of a run is here, a click away from the line.
-                    HStack(spacing: 8) {
-                        Button("Training curves", action: curves)
-                        if let history { Button(action: history) { Label("Resource history", systemImage: "chart.xyaxis.line") } }
-                        Button(action: open) { Label("Show in Experiments", systemImage: "arrow.up.forward") }
-                    }.buttonStyle(BenchButton())
-                }.padding(.leading, 35).padding(.trailing, 33).padding(.top, 8).padding(.bottom, 12)
-                    .transition(.opacity)
-            }
-        }.onHover { hovered = $0 }
+    // What was opened: a run that is going, with what its estimate rests on, or one that waits, with where it stands.
+    @ViewBuilder private func detail(_ key: String, _ rows: [RunForecasts.Row], _ queue: [Capacity.Entry], _ now: Date) -> some View {
+        if let row = rows.first(where: { $0.id == key }) {
+            let tone = row.tone(now), status = remote.status(row.run)
+            VStack(alignment: .leading, spacing: 11) {
+                SheetRule()
+                HStack(spacing: 8) {
+                    Circle().fill(color(row, now)).frame(width: 8, height: 8)
+                    Text(row.run.name).font(.headline).lineLimit(1).truncationMode(.middle)
+                    if tone != .live { TaskBadge(state: status) }
+                }
+                RunDetails(run: row.run, forecast: row.forecast, alive: row.alive, now: now, alerts: model.notifications, color: color(row, now))
+                // What one most often wants of a run is here, a click away from its bar.
+                HStack(spacing: 8) {
+                    Button("Training curves") { model.curvesRun = row.run }
+                    if row.run.cloud?.id != row.run.id {
+                        Button { model.historyRun = row.run } label: { Label("Resource history", systemImage: "chart.xyaxis.line") }
+                    }
+                    Button { open(row.run) } label: { Label("Show in Experiments", systemImage: "arrow.up.forward") }
+                }.buttonStyle(BenchButton())
+            }.padding(.top, 12).transition(.opacity)
+        } else if let entry = queue.first(where: { $0.run == key }), let run = remote.runs.first(where: { $0.id == key }) {
+            VStack(alignment: .leading, spacing: 11) {
+                SheetRule()
+                HStack(spacing: 8) {
+                    Text(entry.name).font(.headline).lineLimit(1).truncationMode(.middle)
+                    TaskBadge(state: "queued")
+                    Text(entry.position == 1 ? "First in line" : "Number \(entry.position) in line").font(.callout).foregroundStyle(.secondary)
+                }
+                Text(entry.line).font(.callout).foregroundStyle(entry.fits != nil ? Color.primary : Color.secondary)
+                RunDetails(run: run, forecast: nil, alive: true, now: now, alerts: model.notifications, color: Color.secondary)
+                Button { open(run) } label: { Label("Show in Experiments", systemImage: "arrow.up.forward") }.buttonStyle(BenchButton())
+            }.padding(.top, 12).transition(.opacity)
+        }
     }
 }
 

@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bench · Know when the run will finish</title>
-<meta name="description" content="Bench is an open-source macOS app that watches training runs on your GPU box. One line per run: progress, time left, expected finish. Reminders still arrive when SSH drops.">
-<meta property="og:title" content="Bench · Know when the run will finish">
+<title>Simmer · Know when the run will finish</title>
+<meta name="description" content="Simmer is an open-source macOS app that watches training runs on your GPU box. One line per run: progress, time left, expected finish. Reminders still arrive when SSH drops.">
+<meta property="og:title" content="Simmer · Know when the run will finish">
 <meta property="og:description" content="One line per training run: progress, time left, expected finish. Reminders still arrive when SSH drops.">
 <meta property="og:image" content="https://tianyi-zhang-02.github.io/bench/assets/experiments.png">
 <meta property="og:type" content="website">
@@ -16,7 +16,7 @@
 <body>
 <a class="skip" href="#demo">Skip to the demo</a>
 <header class="top">
-  <a class="brand" href="#"><img src="assets/icon.png" alt="" width="28" height="28">Bench</a>
+  <a class="brand" href="#"><img src="assets/icon.png" alt="" width="28" height="28">Simmer</a>
   <nav aria-label="Sections">
     <a href="#demo">Demo</a>
     <a href="#alerts">Alerts</a>
@@ -31,14 +31,14 @@
 <section class="hero">
   <p class="eyebrow">Open source · native macOS · MIT</p>
   <h1>Know when the run will finish.</h1>
-  <p class="lede">Bench watches the training jobs on your GPU box and gives each one a line: how far, how long, done by when. It tells you when they end, even if the connection drops first.</p>
+  <p class="lede">Simmer watches the training jobs on your GPU box and gives each one a line: how far, how long, done by when. It tells you when they end, even if the connection drops first.</p>
   <p class="actions">
     <a class="button primary" href="https://github.com/tianyi-zhang-02/bench">View on GitHub</a>
     <a class="button" href="#build">Build from source</a>
   </p>
 </section>
 
-<section class="stage" id="demo" data-demo aria-label="A live model of Bench">
+<section class="stage" id="demo" data-demo aria-label="A live model of Simmer">
   <div class="tabs" role="tablist" aria-label="What happens to the runs">
     <button role="tab" data-scenario="steady" aria-selected="true">A steady run</button>
     <button role="tab" data-scenario="evaluation" aria-selected="false" tabindex="-1">Evaluation pauses</button>
@@ -48,7 +48,7 @@
   <div class="window">
     <div class="chrome">
       <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
-      <span class="name">Bench</span>
+      <span class="name">Simmer</span>
       <span class="meter"><span data-link data-state="live">Live</span><time data-time></time></span>
     </div>
     <div class="panes">
@@ -80,23 +80,23 @@
 <section class="split" id="line">
   <div class="words">
     <h2>One line, then the reasons.</h2>
-    <p>A tracker that logs everything still leaves you reading charts to answer one question. Bench answers it on the row: progress, time left and the expected finish.</p>
+    <p>A tracker that logs everything still leaves you reading charts to answer one question. Simmer answers it on the row: progress, time left and the expected finish.</p>
     <p>Click the line for what it rests on: the budget it found, when the log last moved, how far the pace has varied, and whether the process was seen running just now.</p>
-    <p>When Bench cannot see the run, the line turns orange and says since when. It does not guess that the run ended.</p>
+    <p>When Simmer cannot see the run, the line turns orange and says since when. It does not guess that the run ended.</p>
   </div>
   <figure>
-    <img src="assets/experiments.png" alt="The Experiments page of Bench. Three runs are listed one to a line, each with a progress bar, time left and expected finish. The second is orange, reads 31% and about 37 min left, and is marked Unconfirmed. Its details are open below it: a bar from its start to its expected finish, and the facts the estimate rests on." width="2120" height="1460" loading="lazy">
+    <img src="assets/experiments.png" alt="The Experiments page of Simmer. Three runs are listed one to a line, each with a progress bar, time left and expected finish. The second is orange, reads 31% and about 37 min left, and is marked Unconfirmed. Its details are open below it: a bar from its start to its expected finish, and the facts the estimate rests on." width="2120" height="1460" loading="lazy">
     <figcaption>The app, drawn from fixtures.</figcaption>
   </figure>
 </section>
 
 <section class="plain" id="alerts">
   <h2>Reminders that outlive the connection.</h2>
-  <p class="wide">Bench does not wait until the end to notify you. It hands macOS the reminders ahead of time and keeps them up to date while it can see the run. After that they fire on their own, with SSH down or Bench closed.</p>
+  <p class="wide">Simmer does not wait until the end to notify you. It hands macOS the reminders ahead of time and keeps them up to date while it can see the run. After that they fire on their own, with SSH down or Simmer closed.</p>
   <div class="timeline" role="img" aria-label="Timeline. The connection is lost before the end. Ten minutes before the expected finish a heads-up fires. Three minutes after the expected finish an unconfirmed notice fires.">
     <div class="track"><span class="lost"></span></div>
     <ol>
-      <li style="--at:7%"><b>Scheduled</b><span>while Bench can see the run</span></li>
+      <li style="--at:7%"><b>Scheduled</b><span>while Simmer can see the run</span></li>
       <li style="--at:30%" class="gap"><b>Connection lost</b><span>nothing is cancelled</span></li>
       <li style="--at:55%"><b>10 min before</b><span>heads-up</span></li>
       <li style="--at:74%" class="mark"><b>Expected finish</b><span>from the last estimate</span></li>
@@ -104,10 +104,10 @@
     </ol>
   </div>
   <div class="notices">
-    <article><b>Bench · gpu-box</b><p>Policy tuning · about 10 min left · expected 2:41 PM</p><small>Ten minutes before, for runs longer than half an hour.</small></article>
-    <article><b>Bench · gpu-box</b><p>Policy tuning · should be finished (estimate 2:41 PM) · not confirmed · last update 2:12 PM</p><small>Only if nothing has confirmed the ending by then.</small></article>
-    <article><b>Bench · gpu-box</b><p>Policy tuning · still running · new estimate 3:20 PM</p><small>The correction, once Bench reconnects and finds it going.</small></article>
-    <article><b>Bench · gpu-box</b><p>Policy tuning · Process exited · result unknown · ran 2h 4m</p><small>A confirmed exit. It cancels whatever was pending.</small></article>
+    <article><b>Simmer · gpu-box</b><p>Policy tuning · about 10 min left · expected 2:41 PM</p><small>Ten minutes before, for runs longer than half an hour.</small></article>
+    <article><b>Simmer · gpu-box</b><p>Policy tuning · should be finished (estimate 2:41 PM) · not confirmed · last update 2:12 PM</p><small>Only if nothing has confirmed the ending by then.</small></article>
+    <article><b>Simmer · gpu-box</b><p>Policy tuning · still running · new estimate 3:20 PM</p><small>The correction, once Simmer reconnects and finds it going.</small></article>
+    <article><b>Simmer · gpu-box</b><p>Policy tuning · Process exited · result unknown · ran 2h 4m</p><small>A confirmed exit. It cancels whatever was pending.</small></article>
   </div>
 </section>
 
@@ -125,7 +125,7 @@
       <div><dt>5%</dt><dd>half way</dd></div>
       <div><dt>3%</dt><dd>three quarters in</dd></div>
     </dl>
-    <p class="fine">Misses are a share of the run's length. The worst was 14%, and all 27 estimates fell inside the range Bench stated. Six of the nine runs stopped before their budget, which no estimate can foresee. The numbers measure the time to the point where each run really stopped.</p>
+    <p class="fine">Misses are a share of the run's length. The worst was 14%, and all 27 estimates fell inside the range Simmer stated. Six of the nine runs stopped before their budget, which no estimate can foresee. The numbers measure the time to the point where each run really stopped.</p>
   </div>
 </section>
 
@@ -196,8 +196,8 @@ open Bench.app</code></pre>
     </div>
     <ul class="facts">
       <li><b>This Mac</b>macOS 13 or later with Apple Command Line Tools.</li>
-      <li><b>The GPU box</b>Linux or WSL with Python 3, reachable as a Host in your SSH config. Bench installs nothing on it.</li>
-      <li><b>Your data</b>No server and no telemetry. Bench talks to your SSH host, and to W&amp;B, Hugging Face or Ollama only when you use those features.</li>
+      <li><b>The GPU box</b>Linux or WSL with Python 3, reachable as a Host in your SSH config. Simmer installs nothing on it.</li>
+      <li><b>Your data</b>No server and no telemetry. Simmer talks to your SSH host, and to W&amp;B, Hugging Face or Ollama only when you use those features.</li>
       <li><b>What it will not do</b>Reach your phone, or poll more than the one host you selected. Not yet.</li>
     </ul>
   </div>
@@ -206,7 +206,7 @@ open Bench.app</code></pre>
 
 <footer>
   <p><a href="https://github.com/tianyi-zhang-02/bench">Source</a> · <a href="https://github.com/tianyi-zhang-02/bench/blob/main/MANUAL.md">Manual</a> · <a href="https://github.com/tianyi-zhang-02/bench/blob/main/LICENSE">MIT License</a></p>
-  <p>Bench is not affiliated with Weights &amp; Biases, Hugging Face, Ollama or NVIDIA.</p>
+  <p>Simmer is not affiliated with Weights &amp; Biases, Hugging Face, Ollama or NVIDIA.</p>
 </footer>
 <script src="demo.js?v=1" defer></script>
 </body>

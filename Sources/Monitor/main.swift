@@ -47,6 +47,21 @@ final class Panel: NSPanel {
     var host: NSHostingView<AnyView>?
     let model = MonitorModel()
     lazy var remote = Connections()
+    private var branded = ""
+    // The menu bar's mark: the fire alone, in the color the pet burns, by day or by night.
+    func brand() {
+        let night = item.button?.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let fuel = BrandMark.fuel(remote)
+        let key = "\(fuel) \(night)"
+        guard key != branded else { return }
+        let renderer = ImageRenderer(content: FireMark(fuel: fuel, dark: night).frame(width: 19, height: 19))
+        renderer.scale = NSScreen.main?.backingScaleFactor ?? 2
+        guard let image = renderer.nsImage else { return }
+        image.size = NSSize(width: 19, height: 19)
+        image.accessibilityDescription = "Simmer"
+        item.button?.image = image
+        branded = key
+    }
     var dashboard: NSWindow?
     var insights = Insights()
     var pressure = false
@@ -100,14 +115,12 @@ final class Panel: NSPanel {
         window.isMovableByWindowBackground = false
         window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
         window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
-        // The app's own face, so the way back to the window is recognized among the other icons.
-        let mark = (Brand.face.copy() as? NSImage) ?? Brand.face
-        mark.size = NSSize(width: 19, height: 19)
-        mark.accessibilityDescription = "Bench"
-        item.button?.image = mark
+        // The app's own fire, so the way back to the window is recognized among the other icons.
+        // It is drawn again whenever the color of the load changes.
+        brand()
         let menu = NSMenu()
-        for (title, action) in [("Open Bench", #selector(openDashboard)), ("Edit Configuration…", #selector(edit)), ("Recenter", #selector(recenter)),
-                                ("Quit Bench", #selector(quit))] {
+        for (title, action) in [("Open Simmer", #selector(openDashboard)), ("Edit Configuration…", #selector(edit)), ("Recenter", #selector(recenter)),
+                                ("Quit Simmer", #selector(quit))] {
             let entry = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
             entry.target = self
         }
@@ -128,9 +141,9 @@ final class Panel: NSPanel {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if model.downloads.suspendForExit() { return .terminateNow }
         let alert = NSAlert()
-        alert.messageText = "Bench could not save pending transfers"
+        alert.messageText = "Simmer could not save pending transfers"
         alert.informativeText = model.downloads.saveError
-        alert.addButton(withTitle:"Keep Bench Open")
+        alert.addButton(withTitle:"Keep Simmer Open")
         alert.addButton(withTitle:"Quit Without Saving")
         return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
     }
@@ -148,7 +161,7 @@ final class Panel: NSPanel {
         if !Connections.demo { remote.aliases = Remote.aliases() }
         let menu = NSMenu()
         // The window is one click from the pet, not only from the menu bar.
-        let whole = menu.addItem(withTitle:"Open Bench",action:#selector(openDashboard),keyEquivalent:"")
+        let whole = menu.addItem(withTitle:"Open Simmer",action:#selector(openDashboard),keyEquivalent:"")
         whole.target = self
         menu.addItem(.separator())
         let heading = menu.addItem(withTitle:"Show on the desktop",action:nil,keyEquivalent:"")
@@ -201,6 +214,7 @@ final class Panel: NSPanel {
         WandbSync.shared.tick()
         remote.saveRunMetrics = config.remoteHistoryDays > 0
         remote.pollIfNeeded(dashboard:model.active)
+        remote.lookForMachines()
         remote.refreshBoard(RunForecasts.shared.estimates)
         guard !busy else { return }
         reload()
@@ -243,7 +257,7 @@ final class Panel: NSPanel {
             var reading = Workload()
             if let host = run.remoteHost {
                 // Only the selected host is read, and a reading older than a minute is no reading.
-                if host == remote.selected, remote.available, let machine = run.windows ? remote.snapshot?.windowsSnapshot : remote.snapshot {
+                if remote.fresh(host), let machine = run.windows ? remote.reading(host)?.windowsSnapshot : remote.reading(host) {
                     let cards = machine.gpus
                     reading.gpu = cards.compactMap(\.utilization).max().map { Double($0)/100 }
                     reading.memory = cards.compactMap { card -> Double? in
@@ -257,6 +271,9 @@ final class Panel: NSPanel {
             }
             PetFire.shared.read(reading,machine:run.remoteHost ?? "")
         }
+        // This Mac has a fire of its own too, for its line among the machines.
+        MachineFires.shared.read("",Workload(gpu:snapshot.values[.gpu],cpu:snapshot.values[.cpu],memory:snapshot.values[.memory]))
+        brand()
         let pet = PetView(rows:rows,finale:RunForecasts.shared.finale,last:RunForecasts.shared.latest(remote),activity:load,
                           colors:config.palette,fields:config.runLine,frame:{ [weak self] in self?.window.frame ?? .zero },
                           dismiss:{ RunForecasts.shared.finale = nil })
