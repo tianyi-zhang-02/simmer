@@ -25,12 +25,27 @@ import SwiftUI
         return data
     }
 
+    // A drawing with nothing behind it.
+    @MainActor static func cutout<Drawing: View>(_ drawing: Drawing, scale: Double) throws -> Data {
+        let renderer = ImageRenderer(content: drawing)
+        renderer.scale = scale
+        guard let image = renderer.cgImage, let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        return data
+    }
+
     @MainActor static func main() throws {
-        // With a folder named, only the site's two copies are written there. Both are shown small.
+        // With a folder named, only the site's copies are written there. All are shown small.
         if CommandLine.arguments.count > 1 {
             let folder = URL(fileURLWithPath: CommandLine.arguments[1])
-            try png(256, .close).write(to: folder.appendingPathComponent("icon.png"))
             try png(64, .close).write(to: folder.appendingPathComponent("favicon.png"))
+            // The site is dark, and its header shows the mark the way the app's sidebar does: the
+            // fire alone with the light it throws, and the name beside it.
+            try cutout(FireMark(dark: true, room: 60).frame(width: 420, height: 420), scale: 4.0 / 7)
+                .write(to: folder.appendingPathComponent("fire.png"))
+            try cutout(Wordmark(size: 44).environment(\.colorScheme, .dark).padding(4), scale: 2)
+                .write(to: folder.appendingPathComponent("wordmark.png"))
             return
         }
         func chunk(_ type: String, _ payload: Data) -> Data {

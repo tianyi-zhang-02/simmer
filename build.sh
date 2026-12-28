@@ -43,7 +43,7 @@ if [[ ${1:-} == widget-preview ]]; then
     exit
 fi
 if [[ ${1:-} == icon ]]; then
-    # The site carries two copies of the icon. This redraws them from the same code as the app's.
+    # The site carries the mark three ways. This redraws them from the same code as the app's.
     swiftc "${overlay[@]}" -parse-as-library Tools/Icon.swift Sources/Monitor/Mark.swift Sources/Monitor/PetArt.swift -o .build/icon
     .build/icon docs/assets
     exit

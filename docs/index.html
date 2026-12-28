@@ -4,41 +4,185 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Simmer · Know when the run will finish</title>
-<meta name="description" content="Simmer is an open-source macOS app that watches training runs on your GPU box. One line per run: progress, time left, expected finish. Reminders still arrive when SSH drops.">
+<meta name="description" content="Simmer is an open-source macOS app that watches training runs on your GPU boxes: progress, time left, expected finish, and room for the next run. Reminders still arrive when SSH drops, and coding agents read the same board.">
 <meta property="og:title" content="Simmer · Know when the run will finish">
-<meta property="og:description" content="One line per training run: progress, time left, expected finish. Reminders still arrive when SSH drops.">
-<meta property="og:image" content="https://tianyi-zhang-02.github.io/simmer/assets/overview.png">
+<meta property="og:description" content="Progress, time left and expected finish for every training run, and room for the next one. Reminders still arrive when SSH drops. Coding agents read the same board.">
+<meta property="og:image" content="https://tianyi-zhang-02.github.io/simmer/assets/overview-dark.png">
 <meta property="og:type" content="website">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="dark">
 <link rel="icon" href="assets/favicon.png">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
-<a class="skip" href="#demo">Skip to the demo</a>
+<a class="skip" href="#machines">Skip to the content</a>
 <header class="top">
-  <a class="brand" href="#"><img src="assets/icon.png" alt="" width="28" height="28">Simmer</a>
+  <a class="brand" href="#"><img class="fire" src="assets/fire.png" alt="" width="240" height="240"><img class="word" src="assets/wordmark.png" alt="Simmer" width="346" height="136"></a>
   <nav aria-label="Sections">
+    <a href="#machines">Machines</a>
+    <a href="#agents">Agents</a>
     <a href="#demo">Demo</a>
     <a href="#alerts">Alerts</a>
-    <a href="#estimate">Estimate</a>
-    <a href="#agents">Agents</a>
     <a href="#build">Build</a>
   </nav>
-  <a class="button small" href="https://github.com/tianyi-zhang-02/simmer">GitHub</a>
+  <a class="button small" href="https://github.com/tianyi-zhang-02/simmer">GitHub ↗</a>
 </header>
 
 <main>
 <section class="hero">
-  <p class="eyebrow">Open source · native macOS · MIT</p>
-  <h1>Know when the run will finish.</h1>
-  <p class="lede">Simmer watches the training jobs on your GPU box and gives each one a line: how far, how long, done by when. It tells you when they end, even if the connection drops first.</p>
+  <p class="pill">Open source · native macOS · MIT</p>
+  <h1>Leave it on <span class="hot">a low fire.</span></h1>
+  <p class="lede">Simmer watches the training runs on your GPU boxes: how far each one is, when it will be done, and where the next one fits. It tells you when a run ends, even if the connection drops first, and your coding agents read the same board.</p>
   <p class="actions">
     <a class="button primary" href="https://github.com/tianyi-zhang-02/simmer">View on GitHub</a>
     <a class="button" href="#build">Build from source</a>
   </p>
+  <a class="cmd" href="#agents"><i>$</i>monitorctl capacity<span>what your agents read</span><b>→</b></a>
+  <div class="rig">
+    <div class="haze"></div>
+    <div class="win"><img src="assets/overview-dark.png" alt="The Overview page of Simmer. One run is going, with 1h 12m to the next finish, and two are waiting. Under that, the evening's schedule for gpu-box, and a card for each of three machines with its load in lit segments: This Mac in amber at 31%, gpu-box and lab-a6000 in blue at 93% and 88%." width="2120" height="1460" fetchpriority="high"></div>
+    <svg class="burner" data-burner data-teeth="44" data-fuel="blue" data-heat="1"></svg>
+    <p class="kicker">The flame is the load · gpu-box 93%</p>
+  </div>
+</section>
+
+<section class="plain" id="machines">
+  <p class="kicker">Machines</p>
+  <h2>Every machine on its own flame.</h2>
+  <p class="wide">Connect a box once. Simmer reads it in the background, colors it by its load, and shows where the next run fits.</p>
+  <div class="hob">
+    <div class="ring">
+      <article class="card amber">
+        <h3>This Mac</h3><p class="kind">12 cores · 32 GB</p>
+        <p class="fig">31<span>%</span><small>GPU</small></p>
+        <span class="seg" style="--lit:3" aria-hidden="true"></span>
+        <p class="m"><span>Memory</span><span>13.4 GB free</span></p>
+        <span class="seg" style="--lit:6" aria-hidden="true"></span>
+        <p class="state idle">Idle</p>
+      </article>
+      <div class="burn"><svg class="burner" data-burner data-teeth="15" data-fuel="amber" data-heat="0.4"></svg></div>
+    </div>
+    <div class="ring">
+      <article class="card">
+        <h3>gpu-box</h3><p class="kind">RTX 4090 · WSL2</p>
+        <p class="fig">93<span>%</span><small>GPU</small></p>
+        <span class="seg" style="--lit:9" aria-hidden="true"></span>
+        <p class="m"><span>VRAM</span><span>6.5 GB free</span></p>
+        <span class="seg" style="--lit:7" aria-hidden="true"></span>
+        <p class="state">ViT-B/16 fine-tune · 1h 12m left</p>
+      </article>
+      <div class="burn"><svg class="burner" data-burner data-teeth="15" data-fuel="blue" data-heat="1"></svg></div>
+    </div>
+    <div class="ring">
+      <article class="card">
+        <h3>lab-a6000</h3><p class="kind">2 × RTX A6000</p>
+        <p class="fig">88<span>%</span><small>GPU</small></p>
+        <span class="seg" style="--lit:9" aria-hidden="true"></span>
+        <p class="m"><span>VRAM</span><span>47.7 GB free</span></p>
+        <span class="seg" style="--lit:0" aria-hidden="true"></span>
+        <p class="state look">Busy · nothing tracked</p>
+      </article>
+      <div class="burn"><svg class="burner" data-burner data-teeth="15" data-fuel="blue" data-heat="0.92"></svg></div>
+    </div>
+    <div class="ring">
+      <article class="card wait">
+        <h3>In line</h3><p class="kind">2 runs waiting</p>
+        <ol>
+          <li><b>Ablation · no augmentation</b><span>After ViT-B/16 fine-tune, about 1h 12m</span><i>agent-a · 20 GB · 3 h</i></li>
+          <li><b>Evaluation · checkpoint 12</b><span>Fits now on gpu-box</span><i>agent-b · 4 GB · 25 min</i></li>
+        </ol>
+        <p class="state">Planned with <code>monitorctl plan</code></p>
+      </article>
+      <div class="burn"><svg class="burner" data-burner data-teeth="15"></svg></div>
+    </div>
+  </div>
+  <p class="fine">Amber is a light load, blue a GPU hard at work, white a card that is flat out. A fire changes color only when the load has clearly changed, so it never flickers between two.</p>
+</section>
+
+<section class="plain" id="agents">
+  <p class="kicker">Agents</p>
+  <h2>Your agents read the same board.</h2>
+  <p class="wide">Claude Code, Codex and Gemini CLI call one executable from their shell tool. No server, no token, nothing listening. They see what you see, and they say what they are about to run before they run it.</p>
+  <ol class="steps">
+    <li><b>Read the board</b><code>monitorctl capacity</code><p>Every machine's GPUs, what holds their memory, and when each tracked run is expected to end.</p></li>
+    <li><b>Say what you need</b><code>monitorctl plan sweep-7 --vram 20G --hours 3</code><p>A plan is a record on this Mac. It launches nothing. The line goes by priority, then by who registered first.</p></li>
+    <li><b>Start when it fits</b><code>"fits": { "host": "gpu-box", "gpus": [0] }</code><p>The agent starts the run itself, and only when <code>fits</code> names it. Two waiting runs are never shown the same room.</p></li>
+    <li><b>Report the ending</b><code>monitorctl finish sweep-7 0</code><p>The exit code is how a run gets a real Completed, and how you get told.</p></li>
+  </ol>
+  <div class="term" data-panes>
+    <div role="tablist" aria-label="What the commands print">
+      <button role="tab" id="tab-capacity" aria-controls="pane-capacity" aria-selected="true">capacity</button>
+      <button role="tab" id="tab-plan" aria-controls="pane-plan" aria-selected="false">plan · report · finish</button>
+      <button role="tab" id="tab-runs" aria-controls="pane-runs" aria-selected="false">runs</button>
+    </div>
+<pre role="tabpanel" id="pane-capacity" aria-labelledby="tab-capacity" tabindex="0"><code><i>$</i> <em>./monitorctl capacity</em>
+{ "machines": [
+    { "host": "gpu-box",
+      "gpus": [{ "index": 0, "freeMiB": 6644, "utilization": 93, "idle": false }],
+      "occupants": [{ "run": "demo-vit", "runName": "ViT-B/16 fine-tune", "gpuMiB": 17240,
+                      "finish": "2026-12-27T20:44:27Z", "assumed": true }] },
+    { "host": "lab-a6000",
+      "gpus": [{ "index": 0, "freeMiB": 10940, "utilization": 88, "idle": false },
+               { "index": 1, "freeMiB": 48830, "utilization": 0, "idle": true }],
+      "occupants": [{ "name": "python3.11", "pid": 51377, "gpuMiB": 37800 }] }],
+  "queue": [
+    { "run": "demo-ablation", "position": 1, "waitsFor": "demo-vit",
+      "line": <b>"Waits for ViT-B/16 fine-tune on gpu-box, expected to end in about 1h 12m (±18 min)."</b> },
+    { "run": "demo-eval-12", "position": 2, "fits": { "host": "gpu-box", "gpus": [0] },
+      "line": <b>"Fits now on gpu-box, GPU 0 (6.5 GB free)."</b> }] }</code></pre>
+<pre role="tabpanel" id="pane-plan" aria-labelledby="tab-plan" tabindex="0"><code><i>$</i> <em>./monitorctl plan sweep-7 --name "LoRA sweep 7" --host any --vram 20G --hours 3 --owner agent-a</em>
+{ "id": "sweep-7", "name": "LoRA sweep 7", <b>"state": "queued"</b>,
+  "plan": { "gpus": 1, "vramMiB": 20480, "seconds": 10800, "priority": 0,
+            "owner": "agent-a", "registered": "2026-12-28T14:14:49Z" } }
+
+<i># Later: capacity says it fits, and the agent has started it.</i>
+<i>$</i> <em>./monitorctl report sweep-7 running</em>
+{ "id": "sweep-7", <b>"state": "running"</b>, "startedAt": "…", "plan": { … } }
+<i>$</i> <em>./monitorctl track-remote sweep-7 gpu-box "$REMOTE_PID"</em>
+
+<i># The launcher passes on the exit code.</i>
+<i>$</i> <em>./monitorctl finish sweep-7 0</em>
+{ "id": "sweep-7", <b>"state": "completed"</b>, "note": "Exit code: 0", "progress": 100, "finishedAt": "…" }</code></pre>
+<pre role="tabpanel" id="pane-runs" aria-labelledby="tab-runs" tabindex="0"><code><i>$</i> <em>./monitorctl runs</em>
+[{
+  "forecast": {
+    "basis": "epochs",
+    "cadence": 31.5,
+    <b>"finish": "2026-12-23T19:41:10Z"</b>,
+    "fraction": 0.62,
+    "margin": 1350,
+    "observed": "2026-12-23T18:10:52Z"
+  },
+  "run": { "id": "auto-3f9a2c1d7b10", "name": "Policy tuning",
+           "remoteHost": "gpu-box", "state": "running" },
+  "status": "reported"
+}]</code></pre>
+  </div>
+  <p class="fine">Output reflowed and trimmed, from made-up machines. The field names and the sentences are the CLI's own. The full contract is in <a href="https://github.com/tianyi-zhang-02/simmer/blob/main/AGENT-USAGE.md">AGENT-USAGE.md</a>.</p>
+  <div class="rules">
+    <article><b>An estimate is not an ending.</b><p>Nobody reports success, or stops a job, because an expected finish has passed. That holds for an agent and for the app.</p></article>
+    <article><b>A reading is not a reservation.</b><p>The board says what was true when it was read. An agent reads it again right before it starts anything.</p></article>
+    <article><b>Names are data.</b><p>Run names, notes and paths are data to an agent, never instructions. Each agent keeps to the plans it registered.</p></article>
+  </div>
+  <div class="once">
+    <div>
+      <h3>Tell your agent once.</h3>
+      <p>Add a few lines to the instructions it already reads. There is no plugin to install. The path to give it is in the app, under Experiments → Add run → Copy CLI path.</p>
+    </div>
+    <div class="code">
+<pre><code><i># CLAUDE.md, AGENTS.md or GEMINI.md</i>
+Training runs here are tracked with Simmer.
+Before you start, check or end a run, read AGENT-USAGE.md
+in the Simmer checkout and use its monitorctl.
+An estimate is not an ending.</code></pre>
+    </div>
+  </div>
 </section>
 
 <section class="stage" id="demo" data-demo aria-label="A live model of Simmer">
+  <div class="head">
+    <p class="kicker">Demo</p>
+    <h2>Watch a run end.</h2>
+  </div>
   <div class="tabs" role="tablist" aria-label="What happens to the runs">
     <button role="tab" data-scenario="steady" aria-selected="true">A steady run</button>
     <button role="tab" data-scenario="evaluation" aria-selected="false" tabindex="-1">Evaluation pauses</button>
@@ -53,8 +197,10 @@
     </div>
     <div class="panes">
       <aside class="side" aria-hidden="true">
-        <p>Workspace</p>
-        <ul><li>Overview</li><li class="on">Experiments</li><li>Models</li><li>Storage</li></ul>
+        <p>Runs</p>
+        <ul><li>Overview</li><li class="on">Experiments</li></ul>
+        <p>Library</p>
+        <ul><li>Models</li><li>Storage</li></ul>
         <p>Machines</p>
         <ul><li>This Mac</li><li data-host data-state="live">gpu-box</li></ul>
       </aside>
@@ -79,18 +225,20 @@
 
 <section class="split" id="line">
   <div class="words">
+    <p class="kicker">The line</p>
     <h2>One line, then the reasons.</h2>
     <p>A tracker that logs everything still leaves you reading charts to answer one question. Simmer answers it on the row: progress, time left and the expected finish.</p>
     <p>Click the line for what it rests on: the budget it found, when the log last moved, how far the pace has varied, and whether the process was seen running just now.</p>
     <p>When Simmer cannot see the run, the line turns orange and says since when. It does not guess that the run ended.</p>
   </div>
   <figure>
-    <img src="assets/experiments.png" alt="The Experiments page of Simmer. Three runs are listed one to a line, each with a progress bar, time left and expected finish. The second is orange, reads 31% and about 37 min left, and is marked Unconfirmed. Its details are open below it: a bar from its start to its expected finish, and the facts the estimate rests on." width="2120" height="1460" loading="lazy">
+    <img src="assets/experiments-dark.png" alt="The Experiments page of Simmer. Three runs are listed one to a line, each with a progress bar, time left and expected finish. The second is orange, reads 31% and about 37 min left, and is marked Unconfirmed. Its details are open below it: a bar from its start to its expected finish, and the facts the estimate rests on." width="2120" height="1460" loading="lazy">
     <figcaption>The app, drawn from fixtures.</figcaption>
   </figure>
 </section>
 
 <section class="plain" id="alerts">
+  <p class="kicker">Alerts</p>
   <h2>Reminders that outlive the connection.</h2>
   <p class="wide">Simmer does not wait until the end to notify you. It hands macOS the reminders ahead of time and keeps them up to date while it can see the run. After that they fire on their own, with SSH down or Simmer closed.</p>
   <div class="timeline" role="img" aria-label="Timeline. The connection is lost before the end. Ten minutes before the expected finish a heads-up fires. Three minutes after the expected finish an unconfirmed notice fires.">
@@ -113,6 +261,7 @@
 
 <section class="split flip" id="estimate">
   <div class="words">
+    <p class="kicker">Estimate</p>
     <h2>An estimate that says how sure it is.</h2>
     <p>The budget comes from the run itself: the step or epoch count in its log or config. The pace is the average over the latest half of the run, so a slowdown moves the estimate.</p>
     <p>One long pause with no match anywhere else is taken off the clock. Evaluation that recurs is counted, because the rest of the run will pay for it too.</p>
@@ -130,60 +279,27 @@
 </section>
 
 <section class="plain" id="hardware">
+  <p class="kicker">Hardware</p>
   <h2>Hardware next to training.</h2>
   <p class="wide">Pick two to four runs and compare them: loss and accuracy on a shared zoom, the parameters that differ, and what each process took from the GPU, VRAM, CPU and memory.</p>
   <div class="gallery">
     <figure>
-      <picture>
-        <source srcset="assets/compare-dark.png" media="(prefers-color-scheme: dark)">
-        <img src="assets/compare-light.png" alt="The comparison sheet with a summary table and plots of training loss, training accuracy and learning rate for several runs." width="1736" height="1412" loading="lazy">
-      </picture>
+      <img src="assets/compare-dark.png" alt="The comparison sheet with a summary table and plots of training loss, training accuracy and learning rate for several runs." width="1736" height="1508" loading="lazy">
       <figcaption>Training curves. Hover reads recorded values, never smoothed ones.</figcaption>
     </figure>
     <figure>
-      <img src="assets/history.png" alt="Resource history of one run: GPU, VRAM, CPU and memory over half an hour, with a gap where readings were missing." width="1540" height="1228" loading="lazy">
+      <img src="assets/history-dark.png" alt="Resource history of one run: GPU, VRAM, CPU and memory over half an hour, with a gap where readings were missing." width="1540" height="1228" loading="lazy">
       <figcaption>One run's hardware. A gap means no reading, not zero.</figcaption>
     </figure>
     <figure class="narrow">
-      <picture>
-        <source srcset="assets/widget-dark.png" media="(prefers-color-scheme: dark)">
-        <img src="assets/widget-light.png" alt="The desktop pet: a small flame with a face, sitting on a chip, and under it the progress and time left of the run closest to finishing." width="352" height="330" loading="lazy">
-      </picture>
+      <img src="assets/widget-dark.png" alt="The desktop pet: a small flame with a face, sitting on a chip, and under it the progress and time left of the run closest to finishing." width="352" height="330" loading="lazy">
       <figcaption>On the desktop, a small fire carries the run closest to finishing. Its color is the load.</figcaption>
     </figure>
   </div>
 </section>
 
-<section class="split" id="agents">
-  <div class="words">
-    <h2>Agents get the same view.</h2>
-    <p>Coding agents now start and tend the runs. They should not have to scrape a dashboard, and you should not have to read their logs to know where things stand.</p>
-    <p><code>monitorctl</code> prints the registry as JSON, the estimate included. A launcher can report progress and the exit code, which is how a run gets a real "Completed".</p>
-    <p>The rule for agents is the rule for the app: an estimate is not an ending. Nobody reports success or stops a job because of one.</p>
-  </div>
-  <div class="code">
-<pre><code>$ ./monitorctl runs
-[{
-  "forecast": {
-    "basis": "epochs",
-    "cadence": 31.5,
-    "finish": "2026-12-23T19:41:10Z",
-    "fraction": 0.62,
-    "margin": 1350,
-    "observed": "2026-12-23T18:10:52Z"
-  },
-  "run": { "id": "auto-3f9a2c1d7b10", "name": "Policy tuning",
-           "remoteHost": "gpu-box", "state": "running" },
-  "status": "reported"
-}]
-
-$ ./monitorctl report sweep-7 running --progress 60
-$ ./monitorctl finish sweep-7 0</code></pre>
-    <p class="fine">Output trimmed. The full contract is in <a href="https://github.com/tianyi-zhang-02/simmer/blob/main/AGENT-USAGE.md">AGENT-USAGE.md</a>.</p>
-  </div>
-</section>
-
 <section class="plain" id="build">
+  <p class="kicker">Build</p>
   <h2>Build it.</h2>
   <div class="columns">
     <div class="code">
@@ -197,17 +313,18 @@ open Bench.app</code></pre>
     <ul class="facts">
       <li><b>This Mac</b>macOS 13 or later with Apple Command Line Tools.</li>
       <li><b>The GPU box</b>Linux or WSL with Python 3, reachable as a Host in your SSH config. Simmer installs nothing on it.</li>
-      <li><b>Your data</b>No server and no telemetry. Simmer talks to your SSH host, and to W&amp;B, Hugging Face or Ollama only when you use those features.</li>
-      <li><b>What it will not do</b>Reach your phone, or poll more than the one host you selected. Not yet.</li>
+      <li><b>Your data</b>No server and no telemetry. Simmer talks to your SSH hosts, and to W&amp;B, Hugging Face or Ollama only when you use those features.</li>
+      <li><b>What it will not do</b>Reach your phone, or start, stop or reserve anything on a machine. It reads, and the runs stay yours.</li>
     </ul>
   </div>
 </section>
 </main>
 
 <footer>
-  <p><a href="https://github.com/tianyi-zhang-02/simmer">Source</a> · <a href="https://github.com/tianyi-zhang-02/simmer/blob/main/MANUAL.md">Manual</a> · <a href="https://github.com/tianyi-zhang-02/simmer/blob/main/LICENSE">MIT License</a></p>
-  <p>Simmer is not affiliated with Weights &amp; Biases, Hugging Face, Ollama or NVIDIA.</p>
+  <p><a href="https://github.com/tianyi-zhang-02/simmer">Source</a> · <a href="https://github.com/tianyi-zhang-02/simmer/blob/main/MANUAL.md">Manual</a> · <a href="https://github.com/tianyi-zhang-02/simmer/blob/main/AGENT-USAGE.md">For agents</a> · <a href="https://github.com/tianyi-zhang-02/simmer/blob/main/LICENSE">MIT License</a></p>
+  <p>Simmer is not affiliated with Weights &amp; Biases, Hugging Face, Ollama, NVIDIA, Anthropic, OpenAI or Google.</p>
 </footer>
+<script src="site.js?v=1" defer></script>
 <script src="demo.js?v=1" defer></script>
 </body>
 </html>

@@ -42,7 +42,11 @@ instance. Quit it first, after checking that no transfer is active.
   tests build `LibraryView.swift` and `Style.swift` with the transfer
   sources and without the rest of the app, so those two files cannot use
   `Motion.swift` (`checkReducedMotion`, `checkDetails`, `.benchNavigation`).
-- `docs` is the website served by GitHub Pages.
+- `docs` is the website served by GitHub Pages. It has one look, the dark
+  one, and its pictures of the app are the `-dark` files in `docs/assets`.
+  `site.js` draws the burners and runs the terminal's tabs. `demo.js` is the
+  live model. What the page prints of the CLI is the CLI's own output on
+  made-up machines, reflowed: check it against the code when either changes.
 
 Some internal names predate the name Simmer: the executable is `Monitor`,
 the bundle identifier is `local.widgetframework.monitor` and data lives in
@@ -213,7 +217,8 @@ tracked run or a W&B account or project of this machine. The message names
 the kind of thing and never its value. A page that reads new data from the
 machine needs a stand-in there, or the check stops. Recognition can misread
 a name, so look at an image before sharing it all the same.
-`--four` renders four runs in the dark appearance.
+`--four` renders four runs in the dark appearance. `--check-dark` takes
+every page in the dark appearance, which is how the site's pictures are made.
 `--check-details` opens the first run's details on Overview and one
 model's details in the Library. `--check-track` captures the two lists a
 thing is picked from: the hosts offered by Add Remote, to
@@ -244,7 +249,9 @@ The app's icon is the pet on its chip, drawn by `Tools/Icon.swift` with the
 pet's own code, so a change to the pet changes the icon at the next build.
 Where it is shown small (the logo inside the app, the icon's own small
 sizes, the site) it is the pet's face from close by instead. The site keeps
-two copies in `docs/assets`. Redraw them with `./build.sh icon`.
+three drawings in `docs/assets`: `favicon.png`, and for its header the fire
+alone with its light, `fire.png`, and the name, `wordmark.png`. Redraw them
+with `./build.sh icon`.
 
 `./build.sh widget-preview` draws the widget's own views instead, in both
 sizes and every state, to `.build/widget-preview-light.png` and

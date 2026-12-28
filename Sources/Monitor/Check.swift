@@ -185,6 +185,8 @@ extension Delegate {
     @MainActor private func checkPage(_ index: Int) {
         if index == 7 { dashboard?.appearance = NSAppearance(named: .darkAqua) }
         if index == 0 { dashboard?.appearance = NSAppearance(named: .aqua) }
+        // The site is dark, so its pictures are taken with every page in the dark look.
+        if CommandLine.arguments.contains("--check-dark") { dashboard?.appearance = NSAppearance(named: .darkAqua) }
         model.page = index >= 9 ? 3 : index == 6 ? 4 : index == 7 ? 0 : index == 8 ? 5 : min(index, 3)
         model.resourceTab = index >= 9 ? 1 : min(2, max(0, index - 3))
         if (index == 10 || index == 16) && CommandLine.arguments.contains("--check-meters") {
